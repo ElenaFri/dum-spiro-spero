@@ -1,0 +1,21 @@
+# Dependabot keeps the pinned GitHub Actions up to date.
+#
+# The workflow pins every action to a full commit SHA (supply-chain
+# hardening, required by the static analysis). Dependabot tracks new
+# releases and opens a pull request to bump the SHAs — grouped in a single
+# PR per week. Each PR runs the full CI pipeline (native, wasm, coverage),
+# so upgrades are validated before reaching main; merging deploys as usual.
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
