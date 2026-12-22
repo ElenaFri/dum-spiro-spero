@@ -1,0 +1,194 @@
+# Dum Spiro Spero — continuous integration.
+#
+# Native builds (GCC and Clang) run the smoke tests; the WebAssembly build
+# produces the browser application. On every push to main, after all jobs
+# pass, the WebAssembly build is published to GitHub Pages.
+#
+# The repositories are checked out side by side so that the default
+# DSS_CURV2D_SOURCE_DIR (../libcurv2d) resolves exactly like on a developer
+# machine.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # The pipeline floats on the tip of libcurv2d's main: a weekly run
+  # revalidates the application against the latest library even when
+  # nothing was pushed (the pages job only deploys on real pushes).
+  schedule:
+    - cron: '0 6 * * 1' # Mondays 06:00 UTC
+
+jobs:
+  native:
+    name: Native build & test (${{ matrix.cc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: dum-spiro-spero
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ElenaFri/libcurv2d
+          ref: main # always the latest; the weekly cron revalidates it
+          path: libcurv2d
+      - name: Record libcurv2d revision
+        run: echo "libcurv2d @ $(git -C libcurv2d rev-parse --short HEAD)"
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build libsdl2-dev
+      - name: Configure
+        run: >
+          cmake -S dum-spiro-spero -B dum-spiro-spero/build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=${{ matrix.cc }}
+          -DDSS_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build dum-spiro-spero/build
+      - name: Test
+        run: ctest --test-dir dum-spiro-spero/build --output-on-failure
+
+  wasm:
+    name: WebAssembly build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: dum-spiro-spero
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ElenaFri/libcurv2d
+          ref: main # always the latest; the weekly cron revalidates it
+          path: libcurv2d
+      - name: Record libcurv2d revision
+        run: echo "libcurv2d @ $(git -C libcurv2d rev-parse --short HEAD)"
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build
+      - name: Set up Emscripten
+        # Official emsdk, installed manually (no third-party action), with the
+        # tool and the SDK both pinned to the same version for reproducible
+        # builds.
+        run: |
+          git clone --depth 1 --branch 7.0.5 https://github.com/emscripten-core/emsdk.git
+          ./emsdk/emsdk install 7.0.5
+          ./emsdk/emsdk activate 7.0.5
+          echo "$PWD/emsdk" >> "$GITHUB_PATH"
+          echo "$PWD/emsdk/upstream/emscripten" >> "$GITHUB_PATH"
+      - name: Configure
+        run: >
+          emcmake cmake -S dum-spiro-spero -B dum-spiro-spero/build-wasm -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DDSS_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build dum-spiro-spero/build-wasm
+      - name: Upload application artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wasm-app
+          if-no-files-found: error
+          path: |
+            dum-spiro-spero/build-wasm/dum-spiro-spero.html
+            dum-spiro-spero/build-wasm/dum-spiro-spero.js
+            dum-spiro-spero/build-wasm/dum-spiro-spero.wasm
+            dum-spiro-spero/build-wasm/favicon.svg
+
+  coverage:
+    name: Coverage & badge
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: dum-spiro-spero
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ElenaFri/libcurv2d
+          ref: main # always the latest; the weekly cron revalidates it
+          path: libcurv2d
+      - name: Record libcurv2d revision
+        run: echo "libcurv2d @ $(git -C libcurv2d rev-parse --short HEAD)"
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build libsdl2-dev gcovr
+      - name: Configure (coverage, GCC)
+        run: >
+          cmake -S dum-spiro-spero -B dum-spiro-spero/build-cov -G Ninja
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_COMPILER=gcc
+          -DDSS_WARNINGS_AS_ERRORS=ON
+          -DDSS_ENABLE_COVERAGE=ON
+      - name: Build
+        run: cmake --build dum-spiro-spero/build-cov
+      - name: Test
+        run: ctest --test-dir dum-spiro-spero/build-cov --output-on-failure
+      - name: Coverage report & badge
+        run: |
+          cd dum-spiro-spero
+          gcovr --root . build-cov --xml-pretty -o coverage.xml
+          gcovr --root . build-cov --html-details -o coverage.html
+          pct=$(gcovr --root . build-cov --print-summary | grep -oP 'lines:\s*\K[0-9]+(\.[0-9]+)?')
+          echo "line coverage: ${pct}%"
+          python3 tools/gen_coverage_badge.py "${pct}" badge-coverage.svg
+      - name: Upload coverage artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: coverage
+          if-no-files-found: error
+          path: |
+            dum-spiro-spero/coverage.xml
+            dum-spiro-spero/coverage*.html
+            dum-spiro-spero/badge-coverage.svg
+
+  pages:
+    name: Deploy to GitHub Pages
+    needs: [native, wasm, coverage]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    steps:
+      - name: Download application artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: wasm-app
+          path: wasm-app
+      - name: Download coverage artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: coverage
+          path: coverage
+      - name: Assemble site
+        run: |
+          mkdir -p site
+          cp wasm-app/dum-spiro-spero.html site/index.html
+          cp wasm-app/dum-spiro-spero.js wasm-app/dum-spiro-spero.wasm site/
+          cp wasm-app/favicon.svg site/
+          cp coverage/badge-coverage.svg site/
+      - name: Configure Pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: site
+      - name: Deploy
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        id: deploy
