@@ -139,7 +139,7 @@ jobs:
           gcovr --root . build-cov --html-details -o coverage.html
           pct=$(gcovr --root . build-cov --print-summary | grep -oP 'lines:\s*\K[0-9]+(\.[0-9]+)?')
           echo "line coverage: ${pct}%"
-          python3 tools/gen_coverage_badge.py "${pct}" badge-coverage.svg
+          python3 tools/gen_coverage_badge.py "${pct}" coverage-badge.svg
       - name: Upload coverage artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -148,7 +148,7 @@ jobs:
           path: |
             dum-spiro-spero/coverage.xml
             dum-spiro-spero/coverage*.html
-            dum-spiro-spero/badge-coverage.svg
+            dum-spiro-spero/coverage-badge.svg
 
   pages:
     name: Deploy to GitHub Pages
@@ -182,13 +182,13 @@ jobs:
           cp wasm-app/dum-spiro-spero.html site/index.html
           cp wasm-app/dum-spiro-spero.js wasm-app/dum-spiro-spero.wasm site/
           cp wasm-app/favicon.svg site/
-          cp coverage/badge-coverage.svg site/
+          cp coverage/coverage-badge.svg site/
       - name: Configure Pages
-        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
           path: site
       - name: Deploy
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
         id: deploy
