@@ -24,4 +24,59 @@ The application targets both native desktop environments and web browsers, using
 
 ## Building
 
-*Build instructions will be added as the project takes shape.*
+The application uses CMake (>= 3.16) with a C17 compiler. The mathematical engine `libcurv2d` is expected as a sibling checkout (it is referenced in place, never copied); override its location with `-DDSS_CURV2D_SOURCE_DIR=/path/to/libcurv2d`.
+
+### Native build (Linux)
+
+Requires the SDL2 development files (headers, `libSDL2.so`, CMake config).
+
+* On openSUSE Tumbleweed the SDL2 development files are provided by `sdl2-compat-devel`:
+
+  ```sh
+  sudo zypper install sdl2-compat-devel
+  ```
+
+  Then:
+
+  ```sh
+  cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release
+  cmake --build build-native
+  ./build-native/dum-spiro-spero
+  ```
+
+* If you cannot install system packages, a local prefix is sufficient. The gitignored `extern/` directory currently holds an extracted `sdl2-compat-devel` RPM (matching the SDL2 2.32.76 runtime already installed on this machine). To rebuild it:
+
+  ```sh
+  mkdir -p extern/sdl2-native/usr
+  cd extern/sdl2-native
+  curl -LO https://download.opensuse.org/tumbleweed/repo/oss/x86_64/sdl2-compat-devel-<version>.x86_64.rpm
+  rpm2cpio sdl2-compat-devel-*.rpm | cpio -idm
+  # Link against the system SDL2 runtime (adjust the versioned name to match):
+  ln -sfn /usr/lib64/libSDL2-2.0.so.0 usr/lib64/libSDL2-2.0.so.0.3200.76
+  ```
+
+  Then configure with the prefix:
+
+  ```sh
+  cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_PREFIX_PATH="$PWD/extern/sdl2-native/usr"
+  cmake --build build-native
+  ./build-native/dum-spiro-spero
+  ```
+
+The window closes on the window-manager close button or the `Escape` key. For smoke tests, set `DSS_AUTOQUIT_MS` (milliseconds) to make the application exit by itself.
+
+### WebAssembly build (Emscripten)
+
+Requires the Emscripten SDK (`emcmake` on `PATH`). SDL2 is provided by the Emscripten ports system (`-sUSE_SDL=2`); it is downloaded and compiled automatically on first build:
+
+```sh
+emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release
+cmake --build build-wasm
+```
+
+This produces `build-wasm/dum-spiro-spero.html` (plus `.js`/`.wasm`), served by the minimal shell in `web/shell.html`. Serve it over HTTP, e.g.:
+
+```sh
+python3 -m http.server -d build-wasm 8000
+```

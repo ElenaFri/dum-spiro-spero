@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<!-- Minimal Emscripten shell for Dum Spiro Spero (boilerplate only).
+     The {{{ SCRIPT }}} placeholder is replaced by the Emscripten-generated
+     loader; SDL2 renders into the <canvas> element below. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dum Spiro Spero</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: #10121a;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
+  {{{ SCRIPT }}}
+</body>
+</html>

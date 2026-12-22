@@ -1,0 +1,11 @@
+# Build directories (native and WebAssembly)
+build/
+build-*/
+
+# Local dependency prefixes (e.g. extracted SDL2 development files)
+extern/
+
+# Editors / OS noise
+*~
+.*.swp
+.DS_Store
