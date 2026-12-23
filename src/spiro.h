@@ -1,0 +1,49 @@
+/*
+ * Dum Spiro Spero — spirograph model: an animated hypotrochoid trace.
+ *
+ * Uses only the public libcurv2d API: the curve is created from the current
+ * (R, r, d) parameters on "Dessiner", then progressively revealed by advancing
+ * the trace parameter t. For integer R:r ratios the exact closing period is
+ * obtained via curv2d_trochoid_period_rational(); otherwise a fixed winding
+ * budget is used and "Arrêter" remains available.
+ */
+#ifndef DSS_SPIRO_H
+#define DSS_SPIRO_H
+
+#include <SDL2/SDL.h>
+
+typedef struct {
+    /* Current spirograph parameters (driven by the UI sliders). */
+    double R; /* Fixed-circle radius. */
+    double r; /* Rolling-circle radius. */
+    double d; /* Pen offset from the rolling circle's centre. */
+
+    /* Active trace. `curve` is owned by the session; NULL before the first
+     * "Dessiner". */
+    void  *curve;      /* curv2d_curve_t (kept opaque to the UI layer). */
+    int    has_curve;
+    int    running;
+    double t;         /* Trace parameter reached so far. */
+    double t_end;     /* Target parameter the trace aims for. */
+    double speed;     /* Trace speed, in rad/s. */
+} Spiro;
+
+void spiro_init(Spiro *spiro);
+
+/* Releases the owned curve (also called internally on restart). */
+void spiro_shutdown(Spiro *spiro);
+
+/* (Re)creates the trace from the current parameters and starts drawing.
+ * Returns 0 on success, -1 on failure (error logged). */
+int spiro_start(Spiro *spiro);
+
+/* Freezes the current trace (the drawn part stays). */
+void spiro_stop(Spiro *spiro);
+
+/* Advances the animation when running. */
+void spiro_update(Spiro *spiro, double dt_seconds);
+
+/* Draws the traced portion of the curve, fitted into `canvas`. */
+void spiro_draw(const Spiro *spiro, SDL_Renderer *renderer, SDL_Rect canvas);
+
+#endif /* DSS_SPIRO_H */

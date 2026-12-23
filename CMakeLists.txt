@@ -44,7 +44,15 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 # ---- Application -------------------------------------------------------------
-add_executable(dum-spiro-spero src/main.c)
+add_executable(dum-spiro-spero
+    src/main.c
+    src/font.c
+    src/ui.c
+    src/spiro.c)
+
+# Bundle the UI assets (font) into the build directory: the WASM build packs
+# them into the virtual filesystem, the native app loads them from disk.
+file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/assets DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 
 target_link_libraries(dum-spiro-spero PRIVATE curv2d::curv2d)
 target_compile_options(dum-spiro-spero PRIVATE ${DSS_WARNING_FLAGS})
@@ -58,25 +66,31 @@ if(DSS_ENABLE_COVERAGE)
 endif()
 
 if(EMSCRIPTEN)
-    # SDL2 is provided by the Emscripten ports system (-sUSE_SDL=2): it is
-    # downloaded and compiled to WebAssembly automatically on first build.
-    target_compile_options(dum-spiro-spero PRIVATE -sUSE_SDL=2)
+    # SDL2 and SDL2_ttf are provided by the Emscripten ports system
+    # (-sUSE_SDL=2 / -sUSE_SDL_TTF=2): they are downloaded and compiled to
+    # WebAssembly automatically on first build. The bundled font is packed
+    # into the virtual filesystem via --preload-file.
+    target_compile_options(dum-spiro-spero PRIVATE -sUSE_SDL=2 -sUSE_SDL_TTF=2)
+    target_compile_definitions(dum-spiro-spero PRIVATE
+        DSS_FONT_PATH="assets/fonts/OpenSans-Regular.ttf")
     target_link_options(dum-spiro-spero PRIVATE
         -sUSE_SDL=2
+        -sUSE_SDL_TTF=2
         -sALLOW_MEMORY_GROWTH=1
-        --shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html)
+        --shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html
+        "SHELL:--preload-file assets/fonts")
     # Re-emit the page when the shell or favicon changes.
     set_property(TARGET dum-spiro-spero APPEND PROPERTY
         LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html"
                     "${CMAKE_CURRENT_SOURCE_DIR}/web/favicon.svg")
-    # Emit a self-contained page: dum-spiro-spero.html + .js + .wasm
+    # Emit a self-contained page: dum-spiro-spero.html + .js + .wasm + .data
     set_target_properties(dum-spiro-spero PROPERTIES SUFFIX ".html")
     # Ship the favicon next to the generated page (also picked up by CI).
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/web/favicon.svg
                    ${CMAKE_CURRENT_BINARY_DIR}/favicon.svg COPYONLY)
 else()
-    # Native SDL2: CMake config package when available (upstream, openSUSE),
-    # pkg-config otherwise (Debian/Ubuntu libsdl2-dev).
+    # Native SDL2 / SDL2_ttf: CMake config package when available (upstream,
+    # openSUSE), pkg-config otherwise (Debian/Ubuntu libsdl2*-dev).
     find_package(SDL2 CONFIG QUIET)
     if(SDL2_FOUND)
         target_link_libraries(dum-spiro-spero PRIVATE SDL2::SDL2)
@@ -85,6 +99,21 @@ else()
         pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
         target_link_libraries(dum-spiro-spero PRIVATE PkgConfig::SDL2)
     endif()
+
+    find_package(SDL2_ttf CONFIG QUIET)
+    if(SDL2_ttf_FOUND)
+        target_link_libraries(dum-spiro-spero PRIVATE SDL2_ttf::SDL2_ttf)
+    else()
+        if(NOT PkgConfig_FOUND)
+            find_package(PkgConfig REQUIRED)
+        endif()
+        pkg_check_modules(SDL2_ttf REQUIRED IMPORTED_TARGET SDL2_ttf)
+        target_link_libraries(dum-spiro-spero PRIVATE PkgConfig::SDL2_ttf)
+    endif()
+
+    # The font is loaded from the build tree (works from any CWD).
+    target_compile_definitions(dum-spiro-spero PRIVATE
+        DSS_FONT_PATH="${CMAKE_CURRENT_BINARY_DIR}/assets/fonts/OpenSans-Regular.ttf")
 endif()
 
 # ---- Tests (native only) ------------------------------------------------------

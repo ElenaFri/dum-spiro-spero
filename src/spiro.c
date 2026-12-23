@@ -1,0 +1,202 @@
+/*
+ * Dum Spiro Spero — spirograph model: an animated hypotrochoid trace.
+ * See spiro.h for the contract.
+ */
+#include <math.h>
+#include <stdlib.h>
+
+#include <SDL2/SDL.h>
+
+#include <curv2d/curve.h>
+#include <curv2d/trochoid.h>
+#include <curv2d/types.h>
+
+#include "spiro.h"
+
+#define SPIRO_TWO_PI 6.28318530717958647692
+
+/* Trace resolution: one sample per degree of t. */
+#define SPIRO_STEP (SPIRO_TWO_PI / 360.0)
+
+/* Winding budget for non-integer (never-closing) R:r ratios. */
+#define SPIRO_FALLBACK_TEND (20.0 * SPIRO_TWO_PI)
+
+/* Screen-space margin around the curve, as a fraction of the canvas. */
+#define SPIRO_FIT_MARGIN 0.90
+
+typedef struct {
+    curv2d_point_t *points;
+    size_t          capacity; /* In points. */
+} SampleBuffer;
+
+static SampleBuffer g_sample_buffer;
+
+static void sample_buffer_reserve(size_t count)
+{
+    if (count > g_sample_buffer.capacity) {
+        curv2d_point_t *grown = (curv2d_point_t *)realloc(
+            g_sample_buffer.points, count * sizeof(curv2d_point_t));
+        if (grown != NULL) {
+            g_sample_buffer.points = grown;
+            g_sample_buffer.capacity = count;
+        }
+    }
+}
+
+void spiro_init(Spiro *spiro)
+{
+    spiro->R = 100.0;
+    spiro->r = 60.0;
+    spiro->d = 60.0;
+    spiro->curve = NULL;
+    spiro->has_curve = 0;
+    spiro->running = 0;
+    spiro->t = 0.0;
+    spiro->t_end = 0.0;
+    spiro->speed = 3.0; /* rad/s */
+}
+
+void spiro_shutdown(Spiro *spiro)
+{
+    curv2d_curve_destroy((curv2d_curve_t *)spiro->curve);
+    spiro->curve = NULL;
+    spiro->has_curve = 0;
+    spiro->running = 0;
+}
+
+int spiro_start(Spiro *spiro)
+{
+    curv2d_hypotrochoid_params_t params;
+    curv2d_status_t status;
+
+    spiro_shutdown(spiro);
+
+    params.R = spiro->R;
+    params.r = spiro->r;
+    params.d = spiro->d;
+
+    status = curv2d_hypotrochoid_create(&params, (curv2d_curve_t **)&spiro->curve);
+    if (status != CURV2D_OK) {
+        SDL_Log("curv2d_hypotrochoid_create failed: %d", (int)status);
+        return -1;
+    }
+    spiro->has_curve = 1;
+
+    /* Exact closing period when R:r is an integer ratio; winding budget
+     * otherwise (the curve never closes). */
+    {
+        long Ri = lround(spiro->R);
+        long ri = lround(spiro->r);
+        double tol = 1e-9;
+        curv2d_interval_t domain;
+
+        if (fabs(spiro->R - (double)Ri) < tol &&
+            fabs(spiro->r - (double)ri) < tol &&
+            curv2d_trochoid_period_rational(Ri, ri, &domain, NULL) == CURV2D_OK) {
+            spiro->t_end = domain.t_max;
+        } else {
+            spiro->t_end = SPIRO_FALLBACK_TEND;
+        }
+    }
+
+    spiro->t = 0.0;
+    spiro->running = 1;
+    return 0;
+}
+
+void spiro_stop(Spiro *spiro)
+{
+    spiro->running = 0;
+}
+
+void spiro_update(Spiro *spiro, double dt_seconds)
+{
+    if (!spiro->running) {
+        return;
+    }
+    spiro->t += spiro->speed * dt_seconds;
+    if (spiro->t >= spiro->t_end) {
+        spiro->t = spiro->t_end;
+        spiro->running = 0; /* Trace complete. */
+    }
+}
+
+void spiro_draw(const Spiro *spiro, SDL_Renderer *renderer, SDL_Rect canvas)
+{
+    curv2d_sample_params_t sample;
+    curv2d_status_t status;
+    size_t needed = 0;
+    size_t count = 0;
+    SDL_FPoint *screen = NULL;
+    double extent;
+    double scale;
+    double cx;
+    double cy;
+    size_t i;
+
+    if (!spiro->has_curve) {
+        return;
+    }
+
+    /* World -> screen: hypotrochoid points stay within |R - r| + d of the
+     * origin (triangle inequality). */
+    extent = fabs(spiro->R - spiro->r) + spiro->d;
+    if (extent < 1e-6) {
+        extent = 1e-6; /* Degenerate curve (a point); avoid a huge scale. */
+    }
+    scale = SPIRO_FIT_MARGIN * 0.5 *
+            (double)(canvas.w < canvas.h ? canvas.w : canvas.h) / extent;
+    cx = (double)canvas.x + (double)canvas.w / 2.0;
+    cy = (double)canvas.y + (double)canvas.h / 2.0;
+
+    sample.mode = CURV2D_SAMPLE_BY_STEP;
+    sample.t_start = 0.0;
+    sample.t_end = spiro->t;
+    sample.step = SPIRO_STEP;
+    sample.count = 0;
+
+    status = curv2d_sample_count(&sample, &needed);
+    if (status != CURV2D_OK || needed == 0) {
+        return;
+    }
+
+    sample_buffer_reserve(needed);
+    if (g_sample_buffer.capacity < needed) {
+        return; /* Allocation failed; skip this frame. */
+    }
+
+    status = curv2d_curve_sample((const curv2d_curve_t *)spiro->curve, &sample,
+                                 g_sample_buffer.points, needed, &count);
+    if (status != CURV2D_OK && status != CURV2D_ERR_NON_FINITE) {
+        return;
+    }
+    if (count == 0) {
+        return;
+    }
+
+    screen = (SDL_FPoint *)malloc(count * sizeof(SDL_FPoint));
+    if (screen == NULL) {
+        return;
+    }
+    for (i = 0; i < count; i++) {
+        screen[i].x = (float)(cx + g_sample_buffer.points[i].x * scale);
+        screen[i].y = (float)(cy - g_sample_buffer.points[i].y * scale);
+    }
+
+    if (count >= 2) {
+        SDL_RenderDrawLinesF(renderer, screen, (int)count);
+    }
+
+    /* Pen position (graphics polish comes later). */
+    {
+        SDL_FRect pen;
+
+        pen.w = 5.0f;
+        pen.h = 5.0f;
+        pen.x = screen[count - 1].x - 2.5f;
+        pen.y = screen[count - 1].y - 2.5f;
+        SDL_RenderFillRectF(renderer, &pen);
+    }
+
+    free(screen);
+}

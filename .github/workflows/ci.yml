@@ -43,7 +43,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build libsdl2-dev
+            cmake ninja-build libsdl2-dev libsdl2-ttf-dev
       - name: Configure
         run: >
           cmake -S dum-spiro-spero -B dum-spiro-spero/build -G Ninja
@@ -100,6 +100,7 @@ jobs:
             dum-spiro-spero/build-wasm/dum-spiro-spero.html
             dum-spiro-spero/build-wasm/dum-spiro-spero.js
             dum-spiro-spero/build-wasm/dum-spiro-spero.wasm
+            dum-spiro-spero/build-wasm/dum-spiro-spero.data
             dum-spiro-spero/build-wasm/favicon.svg
 
   coverage:
@@ -120,7 +121,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build libsdl2-dev gcovr
+            cmake ninja-build libsdl2-dev libsdl2-ttf-dev gcovr
       - name: Configure (coverage, GCC)
         run: >
           cmake -S dum-spiro-spero -B dum-spiro-spero/build-cov -G Ninja
@@ -181,6 +182,7 @@ jobs:
           mkdir -p site
           cp wasm-app/dum-spiro-spero.html site/index.html
           cp wasm-app/dum-spiro-spero.js wasm-app/dum-spiro-spero.wasm site/
+          cp wasm-app/dum-spiro-spero.data site/
           cp wasm-app/favicon.svg site/
           cp coverage/coverage-badge.svg site/
       - name: Configure Pages

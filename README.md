@@ -15,6 +15,11 @@ The application is designed to support:
 - Adjustable geometric parameters.
 - Real-time 2D rendering using SDL2.
 
+Current interface: a left panel with the spirograph parameters (`R`, `r`, `d`)
+and the *Dessiner* / *Arrêter* buttons; the curve unrolls progressively in the
+canvas. The bundled UI font (Open Sans) lives in `assets/fonts/` under its
+SIL OFL 1.1 license.
+
 ## Technology
 
 - **C17** (application and graphical interface)
