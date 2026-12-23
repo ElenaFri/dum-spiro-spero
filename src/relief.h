@@ -36,10 +36,6 @@ void relief_ball(SDL_Renderer *renderer, float cx, float cy, float radius,
 void relief_gear(SDL_Renderer *renderer, float cx, float cy, float outer,
                  float inner, int teeth_inside, float turn, SDL_Color color);
 
-/* A rounded chevron stroke, pointing up (direction -1) or down (+1). */
-void relief_chevron(SDL_Renderer *renderer, float cx, float cy, float half_w,
-                    float half_h, int direction, SDL_Color color);
-
 /* Releases the textures; call it before destroying the renderer. */
 void relief_shutdown(void);
 

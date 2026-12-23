@@ -167,10 +167,22 @@ static void test_dial_vertical_adjustment(void)
     down = ui_dial_down_rect(&d);
     x = up.x + up.w / 2;
 
+    /* A tap on the neighbour above or below steps once, on release. */
     send_dial(&d, SDL_MOUSEBUTTONDOWN, x, up.y + 1);
+    CHECK(d.value == 30);
+    send_dial(&d, SDL_MOUSEBUTTONUP, x, up.y + 1);
     CHECK(d.value == 31);
     send_dial(&d, SDL_MOUSEBUTTONDOWN, x, down.y + 1);
+    send_dial(&d, SDL_MOUSEBUTTONUP, x, down.y + 1);
     CHECK(d.value == 30);
+    CHECK(d.editing == 0);
+
+    /* The drum also rolls when taken by a neighbour, without stepping. */
+    send_dial(&d, SDL_MOUSEBUTTONDOWN, x, down.y + 1);
+    send_dial(&d, SDL_MOUSEMOTION, x, down.y - 4);
+    send_dial(&d, SDL_MOUSEBUTTONUP, x, down.y - 4);
+    CHECK_F(d.value == 35, "value=%d", d.value);
+    d.value = 30;
 
     /* Drag the number: up increases, down decreases, both clamped. */
     send_dial(&d, SDL_MOUSEBUTTONDOWN, x, 46);
@@ -356,7 +368,7 @@ static void test_draw_paths(void)
             d.locked = i == 0;
             ui_dial_draw(renderer, &d, &theme);
         }
-        d.value = d.max; /* faded arrow at the limit */
+        d.value = d.max; /* no neighbour beyond the limit */
         ui_dial_draw(renderer, &d, &theme);
         d.value = d.min;
         ui_dial_draw(renderer, &d, &theme);
@@ -430,28 +442,47 @@ static void test_draw_paths(void)
     dss_test_teardown(window, renderer);
 }
 
-/* Keys and buttons stay down while held, then come back up. */
-static void test_pressed_state(void)
+/* A finger wobbling while it taps still steps by one. */
+static void test_touch_tap_is_forgiving(void)
 {
     UiDial d;
-    UiButton b;
     SDL_Event e;
 
     SDL_memset(&d, 0, sizeof(d));
     d.max = 50;
     d.value = 30;
-    d.rect = (SDL_Rect){0, 0, 268, 128};
-    send_dial(&d, SDL_MOUSEBUTTONDOWN, ui_dial_up_rect(&d).x + 40, 5);
-    CHECK(d.key == 1 && d.key_held == 1);
-    send_dial(&d, SDL_MOUSEBUTTONUP, 0, 0);
-    CHECK(d.key_held == 0);
+    d.compact = 1;
+    d.rect = (SDL_Rect){0, 0, 92, 156};
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = SDL_MOUSEBUTTONDOWN;
+    e.button.button = SDL_BUTTON_LEFT;
+    e.button.which = SDL_TOUCH_MOUSEID;
+    e.button.x = 46;
+    e.button.y = ui_dial_up_rect(&d).y + 14;
+    ui_dial_event(&d, &e);
 
-    /* Released even if the card got locked meanwhile. */
-    send_dial(&d, SDL_MOUSEBUTTONDOWN, ui_dial_down_rect(&d).x + 40, 120);
-    CHECK(d.key == -1 && d.key_held == 1);
-    d.locked = 1;
-    send_dial(&d, SDL_MOUSEBUTTONUP, 0, 0);
-    CHECK(d.key_held == 0);
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = SDL_MOUSEMOTION;
+    e.motion.which = SDL_TOUCH_MOUSEID;
+    e.motion.x = 46;
+    e.motion.y = ui_dial_up_rect(&d).y + 9;
+    ui_dial_event(&d, &e);
+    CHECK(d.value == 30);
+
+    e.type = SDL_MOUSEBUTTONUP;
+    e.button.button = SDL_BUTTON_LEFT;
+    e.button.which = SDL_TOUCH_MOUSEID;
+    e.button.x = 46;
+    e.button.y = ui_dial_up_rect(&d).y + 9;
+    ui_dial_event(&d, &e);
+    CHECK_F(d.value == 31, "value=%d", d.value);
+}
+
+/* A button stays down while held, then comes back up. */
+static void test_pressed_state(void)
+{
+    UiButton b;
+    SDL_Event e;
 
     SDL_memset(&b, 0, sizeof(b));
     b.rect = (SDL_Rect){0, 0, 100, 36};
@@ -478,6 +509,7 @@ int main(void)
     test_gear_pictograms_fit();
     test_button_activation();
     test_pressed_state();
+    test_touch_tap_is_forgiving();
     test_draw_paths();
     return dss_test_result("test_ui");
 }

@@ -45,6 +45,8 @@ static void drag(App *app, const UiDial *dial, int dy)
 
     SDL_memset(&e, 0, sizeof(e));
     e.type = SDL_MOUSEBUTTONUP;
+    e.button.x = x;
+    e.button.y = y + dy;
     app_handle_event(app, &e);
 }
 
@@ -190,7 +192,7 @@ static void test_layout_fits_every_screen(void)
     dss_test_teardown(window, renderer);
 }
 
-/* On a phone: the arrows work, and touching a number does not open a typing
+/* On a phone: tapping the neighbours steps, and touching a number does not open a typing
  * field that no keyboard would serve. */
 static void test_touch_on_a_phone(void)
 {
@@ -584,7 +586,7 @@ static void test_typing_a_value(void)
     dss_test_teardown(window, renderer);
 }
 
-/* Presses one arrow of a dial. */
+/* Taps one of a dial's step areas (up or down). */
 static void press(App *app, SDL_Rect arrow)
 {
     SDL_Event e;
@@ -592,11 +594,13 @@ static void press(App *app, SDL_Rect arrow)
     click(app, &arrow);
     SDL_memset(&e, 0, sizeof(e));
     e.type = SDL_MOUSEBUTTONUP;
+    e.button.x = arrow.x + arrow.w / 2;
+    e.button.y = arrow.y + arrow.h / 2;
     app_handle_event(app, &e);
 }
 
 /* Every circle/wheel pair, in both modes: the displayed ranges are the exact
- * ones, and the arrows stop there without moving the other size. */
+ * ones, and the steps stop there without moving the other size. */
 static void test_ranges_for_every_pair(void)
 {
     App app;
@@ -675,14 +679,14 @@ static void test_typing_then_changing_the_other_size(void)
     app_init(&app, window, renderer);
     app_layout(&app, 800, 600);
 
-    /* Wheel typed, then circle arrow: the circle must respect the new wheel. */
+    /* Wheel typed, then circle step: the circle must respect the new wheel. */
     drag(&app, &app.dial_r, 0);
     send_text(&app, "99");
     press(&app, ui_dial_down_rect(&app.dial_R));
     CHECK_F(app.dial_r.value == 99, "r=%d", app.dial_r.value);
     CHECK_F(app.dial_R.value == 100, "R=%d", app.dial_R.value);
 
-    /* Circle typed, then wheel arrow. */
+    /* Circle typed, then wheel step. */
     drag(&app, &app.dial_R, 0);
     send_text(&app, "150");
     press(&app, ui_dial_up_rect(&app.dial_r));

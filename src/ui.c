@@ -19,7 +19,6 @@
 #define CARD_DEPTH 4
 #define PLATE_DEPTH 3 /* switch and slider rows */
 #define BUTTON_DEPTH 4
-#define KEY_DEPTH 3
 
 #define SLIDER_TRACK_H 10
 #define SLIDER_PAD 10 /* inside the slider's card */
@@ -38,18 +37,16 @@
 #define DIAL_ART_CY 46        /* pictogram centre, from the card's top */
 #define DIAL_LABEL_Y 87       /* label top, from the card's top */
 #define DIAL_CAPTION_Y 105    /* range and unit, from the card's top */
-#define DIAL_ARROW_H 22       /* height of each arrow hit area */
-#define DIAL_KEY_W 64
+#define DIAL_STEP_H 44        /* height of the +1 and -1 tap areas */
 #define DIAL_WINDOW_W 84      /* the opening the drum shows through */
-#define DIAL_NEIGHBOURS_H 70  /* a window this tall shows the next values */
 #define DIAL_PEN_WHEEL_R 36.0f
-/* Compact card: label, pictogram, number between its arrows, range. */
+/* Compact card: label, pictogram, number on its drum, range. */
 #define COMPACT_ART_CY 36
 #define COMPACT_ART_R 14.0f
 #define COMPACT_PEN_WHEEL_R 16.0f
 #define COMPACT_NUMBER_Y 54
 #define COMPACT_NUMBER_H 86
-#define COMPACT_ARROW_H 26
+#define COMPACT_STEP_H 28
 #define COMPACT_CAPTION_Y 136
 #define COMPACT_TEXT_MARGIN 6   /* label and range: kept off the borders */
 #define DIAL_GEAR_R 38.0f       /* largest radius drawn */
@@ -57,6 +54,7 @@
 #define DIAL_RING_RIM 4.5f      /* width of the ring beyond its teeth */
 #define COMPACT_RING_RIM 3.0f
 #define DIAL_CLICK_SLOP 3       /* px of movement that turn a click into a drag */
+#define DIAL_TOUCH_SLOP 8       /* more: a tapping finger is not that steady */
 #define GEAR_MIN_PX 2.0f        /* keeps the tiniest wheels visible */
 
 static const SDL_Color CAST = {20, 10, 4, 75};       /* shadow of a gear */
@@ -267,7 +265,7 @@ void ui_dial_set(UiDial *dial, int value)
     dial->value = value;
 }
 
-/* Where the number and its arrows are: right of the pictogram, or across the
+/* Where the number and its neighbours are: right of the pictogram, or across the
  * card under it when compact. */
 static SDL_Rect dial_number_rect(const UiDial *dial)
 {
@@ -287,19 +285,17 @@ SDL_Rect ui_dial_up_rect(const UiDial *dial)
 {
     SDL_Rect up = dial_number_rect(dial);
 
-    up.h = dial->compact ? COMPACT_ARROW_H : DIAL_ARROW_H;
+    up.h = dial->compact ? COMPACT_STEP_H : DIAL_STEP_H;
     return up;
 }
 
 SDL_Rect ui_dial_down_rect(const UiDial *dial)
 {
     SDL_Rect down = dial_number_rect(dial);
+    int step_h = dial->compact ? COMPACT_STEP_H : DIAL_STEP_H;
 
-    /* In the sidebar the key sits above the card's side, so it reaches higher. */
-    int arrow = dial->compact ? COMPACT_ARROW_H : DIAL_ARROW_H + CARD_DEPTH;
-
-    down.y += down.h - arrow;
-    down.h = arrow;
+    down.y += down.h - step_h;
+    down.h = step_h;
     return down;
 }
 
@@ -348,26 +344,12 @@ static void dial_key(UiDial *dial, SDL_Keycode key)
     }
 }
 
-/* One of the two keys goes down, and the value moves by its step. */
-static void dial_push(UiDial *dial, int step)
-{
-    ui_dial_set(dial, dial->value + step);
-    dial->key = step;
-    dial->key_held = 1;
-    dial->key_at = SDL_GetTicks();
-}
-
+/* The drum is held: it may be rolled, or else this is a tap. */
 static void dial_press(UiDial *dial, int x, int y)
 {
     SDL_Rect column = dial_number_rect(dial);
-    SDL_Rect up = ui_dial_up_rect(dial);
-    SDL_Rect down = ui_dial_down_rect(dial);
 
-    if (point_in_rect(x, y, &up)) {
-        dial_push(dial, 1);
-    } else if (point_in_rect(x, y, &down)) {
-        dial_push(dial, -1);
-    } else if (point_in_rect(x, y, &column)) {
+    if (point_in_rect(x, y, &column)) {
         dial->dragging = 1;
         dial->moved = 0;
         dial->drag_y = y;
@@ -375,11 +357,28 @@ static void dial_press(UiDial *dial, int x, int y)
     }
 }
 
+/* Let go without rolling: on the number above or below, one step towards it;
+ * on the value itself, type another one (not by touch). */
+static void dial_tap(UiDial *dial, const SDL_MouseButtonEvent *button)
+{
+    SDL_Rect column = dial_number_rect(dial);
+    SDL_Rect up = ui_dial_up_rect(dial);
+    SDL_Rect down = ui_dial_down_rect(dial);
+
+    if (point_in_rect(button->x, button->y, &up)) {
+        ui_dial_set(dial, dial->value + 1);
+    } else if (point_in_rect(button->x, button->y, &down)) {
+        ui_dial_set(dial, dial->value - 1);
+    } else if (point_in_rect(button->x, button->y, &column) &&
+               button->which != SDL_TOUCH_MOUSEID) {
+        dial->editing = 1;
+        dial->typed[0] = '\0';
+        SDL_StartTextInput();
+    }
+}
+
 void ui_dial_event(UiDial *dial, const SDL_Event *event)
 {
-    if (event->type == SDL_MOUSEBUTTONUP) {
-        dial->key_held = 0;
-    }
     if (dial->locked) {
         dial->dragging = 0;
         dial_stop_typing(dial);
@@ -396,8 +395,11 @@ void ui_dial_event(UiDial *dial, const SDL_Event *event)
         if (dial->dragging) {
             /* One unit per pixel; dragging up increases. */
             int delta = dial->drag_y - event->motion.y;
+            int slop = event->motion.which == SDL_TOUCH_MOUSEID
+                           ? DIAL_TOUCH_SLOP
+                           : DIAL_CLICK_SLOP;
 
-            if (delta >= DIAL_CLICK_SLOP || delta <= -DIAL_CLICK_SLOP) {
+            if (delta >= slop || delta <= -slop) {
                 dial->moved = 1;
             }
             if (dial->moved) {
@@ -406,11 +408,8 @@ void ui_dial_event(UiDial *dial, const SDL_Event *event)
         }
         break;
     case SDL_MOUSEBUTTONUP:
-        if (dial->dragging && !dial->moved &&
-            event->button.which != SDL_TOUCH_MOUSEID) {
-            dial->editing = 1; /* a plain click on the number */
-            dial->typed[0] = '\0';
-            SDL_StartTextInput();
+        if (dial->dragging && !dial->moved) {
+            dial_tap(dial, &event->button);
         }
         dial->dragging = 0;
         break;
@@ -526,65 +525,62 @@ static void dial_draw_pen(SDL_Renderer *renderer, const UiDial *dial,
     draw_ball(renderer, pen_x, cy, ball, theme->accent);
 }
 
-/* A raised key with its chevron, pointing up (step 1) or down (-1). */
-static void dial_draw_key(SDL_Renderer *renderer, const UiDial *dial,
-                          const UiTheme *theme, SDL_Rect key, int step)
+/* The value above or below, seen at a slant on the drum: tap it to get there.
+ * It turns ink blue under the pointer. */
+static void dial_draw_neighbour(SDL_Renderer *renderer, const UiDial *dial,
+                                const UiTheme *theme, int step, float cx,
+                                float cy)
 {
-    int possible = !dial->locked && (step > 0 ? dial->value < dial->max
-                                              : dial->value > dial->min);
-    /* A key that reaches its limit while held still moves. */
-    int pressed = !dial->locked && dial->key == step &&
-                  just_pressed(dial->key_held, dial->key_at);
-    SDL_Rect face = draw_block(renderer, key, 7.0f, KEY_DEPTH, pressed,
-                               theme->hover, theme->side);
-    float cx = (float)face.x + (float)face.w / 2.0f;
-    float cy = (float)face.y + (float)face.h / 2.0f;
-
-    relief_chevron(renderer, cx, cy + 1.0f, 8.0f, 3.0f, -step, LIT);
-    relief_chevron(renderer, cx, cy, 8.0f, 3.0f, -step,
-                   possible ? theme->text : theme->faint);
-}
-
-/* A smaller, fainter number, seen at a slant higher or lower on the drum. */
-static void dial_draw_neighbour(SDL_Renderer *renderer, int value,
-                                SDL_Color color, float cx, float cy)
-{
+    SDL_Rect area = step > 0 ? ui_dial_up_rect(dial) : ui_dial_down_rect(dial);
+    int value = dial->value + step;
+    SDL_Color color = theme->dim;
     char number[16];
+    int mx = 0;
+    int my = 0;
     int w = 0;
     int h = 0;
 
+    if (value < dial->min || value > dial->max) {
+        return; /* nothing further that way */
+    }
+    SDL_GetMouseState(&mx, &my);
+    if (dial->locked) {
+        color = theme->faint;
+    } else if (!dial->dragging && point_in_rect(mx, my, &area)) {
+        color = theme->accent;
+    }
     snprintf(number, sizeof(number), "%d", value);
     font_measure_large(number, color, &w, &h);
-    SDL_FRect dst = {cx - (float)w * 0.35f, cy - (float)h * 0.25f,
-                     (float)w * 0.7f, (float)h * 0.5f};
+    SDL_FRect dst = {cx - (float)w * 0.35f, cy - (float)h * 0.27f,
+                     (float)w * 0.7f, (float)h * 0.54f};
 
     font_draw_large_in(renderer, number, color, &dst);
 }
 
-/* The number on its drum, seen through a window between the two keys. */
+/* The number on its drum, seen through a window, between its neighbours. */
 static void dial_draw_number(SDL_Renderer *renderer, const UiDial *dial,
                              const UiTheme *theme, SDL_Color color)
 {
     SDL_Rect column = dial_number_rect(dial);
     int width = dial->compact ? column.w - 10
                               : SDL_min(column.w - 12, DIAL_WINDOW_W);
-    /* Between the keys as drawn, which are slimmer than their hit areas. */
     SDL_Rect window = {column.x + (column.w - width) / 2,
-                       column.y + (dial->compact ? 22 : 24), width,
-                       dial->compact ? 39 : 77};
+                       column.y + (dial->compact ? 2 : 8), width,
+                       dial->compact ? 78 : 108};
     SDL_FRect drum = to_frect(window);
     float cx = (float)window.x + (float)window.w / 2.0f;
     float cy = (float)window.y + (float)window.h / 2.0f;
+    float offset = 0.34f * (float)window.h;
     char number[16];
     int w = 0;
     int h = 0;
 
-    relief_slab(renderer, drum, 8.0f, -2.5f, theme->side);
+    relief_slab(renderer, drum, 9.0f, -2.5f, theme->side);
     drum.x += 3.0f;
     drum.y += 3.0f;
     drum.w -= 6.0f;
     drum.h -= 5.0f;
-    relief_drum(renderer, drum, 6.0f, theme->hover);
+    relief_drum(renderer, drum, 7.0f, theme->hover);
 
     /* While typing: the digits so far, or the current value faded until the
      * first one; underlined either way. */
@@ -606,18 +602,9 @@ static void dial_draw_number(SDL_Renderer *renderer, const UiDial *dial,
         SDL_SetRenderDrawColor(renderer, theme->accent.r, theme->accent.g,
                                theme->accent.b, theme->accent.a);
         SDL_RenderFillRect(renderer, &cursor);
-    } else if (window.h >= DIAL_NEIGHBOURS_H) {
-        float offset = 0.36f * (float)window.h;
-
-        /* Laid out like the keys: more above, less below. */
-        if (dial->value < dial->max) {
-            dial_draw_neighbour(renderer, dial->value + 1, theme->side, cx,
-                                cy - offset);
-        }
-        if (dial->value > dial->min) {
-            dial_draw_neighbour(renderer, dial->value - 1, theme->side, cx,
-                                cy + offset);
-        }
+    } else {
+        dial_draw_neighbour(renderer, dial, theme, 1, cx, cy - offset);
+        dial_draw_neighbour(renderer, dial, theme, -1, cx, cy + offset);
     }
 }
 
@@ -628,10 +615,7 @@ void ui_dial_draw(SDL_Renderer *renderer, const UiDial *dial,
     float art_cx = (float)dial->rect.x + (float)art_w / 2.0f;
     float art_cy = (float)(dial->rect.y +
                            (dial->compact ? COMPACT_ART_CY : DIAL_ART_CY));
-    SDL_Rect column = dial_number_rect(dial);
     UiTheme colors = *theme;
-    int key_w = SDL_min(column.w - 16, DIAL_KEY_W);
-    int key_x = column.x + (column.w - key_w) / 2;
     char caption[48];
     int w = 0;
     int h = 0;
@@ -687,16 +671,6 @@ void ui_dial_draw(SDL_Renderer *renderer, const UiDial *dial,
     dial_draw_number(renderer, dial, theme,
                      dial->dragging || dial->editing ? colors.accent
                                                      : colors.text);
-
-    /* The keys sit inside their hit areas. */
-    dial_draw_key(renderer, dial, theme,
-                  (SDL_Rect){key_x, column.y + (dial->compact ? 0 : 4), key_w,
-                             dial->compact ? 20 : 18},
-                  1);
-    dial_draw_key(renderer, dial, theme,
-                  (SDL_Rect){key_x, column.y + (dial->compact ? 63 : 103),
-                             key_w, dial->compact ? 19 : 18},
-                  -1);
 }
 
 /* ---- Sliders ------------------------------------------------------------------ */

@@ -18,14 +18,14 @@ typedef struct {
     SDL_Color panel;     /* Side panel, slightly see-through. */
     SDL_Color title;     /* Text written directly on the panel. */
     SDL_Color widget;    /* Ivory: the face of the pieces. */
-    SDL_Color hover;     /* The same, lighter: hovered, and the keys. */
+    SDL_Color hover;     /* The same, lighter: hovered, and the drums. */
     SDL_Color side;      /* Their thickness, and the recesses. */
     SDL_Color idle;      /* Face of a button that cannot be pushed. */
     SDL_Color pale;      /* Uncoloured plastic of the pictograms. */
     SDL_Color knob;      /* Balls of the switch and the slider. */
     SDL_Color text;      /* Text on the pieces. */
     SDL_Color dim;       /* Secondary or disabled. */
-    SDL_Color faint;     /* Barely there: an arrow at its limit. */
+    SDL_Color faint;     /* Barely there: grooves, locked neighbours. */
     SDL_Color accent;    /* Ink blue. */
     SDL_Color on_accent; /* Text on ink blue. */
 } UiTheme;
@@ -56,10 +56,11 @@ void ui_button_draw(SDL_Renderer *renderer, const UiButton *button,
 /* ---- Dials ------------------------------------------------------------------ */
 
 /* A card with a pictogram on the left, the label under it, and on the right a
- * large integer on a drum, between two keys: drag it up/down, click it and type (Enter or a click
- * elsewhere validates, Escape cancels), click the keys, or use the mouse
- * wheel over the card. A caption gives the allowed range and unit; a key's
- * arrow is faded once its limit is reached.
+ * large integer on a drum, between the values just above and below it: roll the
+ * drum up/down, tap one of those neighbours to step to it, click the value and
+ * type (Enter or a click elsewhere validates, Escape cancels), or use the mouse
+ * wheel over the card. A caption gives the allowed range and unit; at a limit
+ * there is no neighbour beyond it.
  * Hovering a circle/wheel card makes the wheel of its pictogram roll.
  * A touch never opens the typing field: no keyboard would appear. */
 typedef enum {
@@ -89,9 +90,6 @@ typedef struct {
     int         moved;         /* Internal: held and dragged, not clicked. */
     int         drag_y;        /* Internal: pointer y at drag start. */
     int         drag_value;    /* Internal: value at drag start. */
-    int         key;           /* Internal: step of the last key pushed. */
-    int         key_held;      /* Internal: the pointer is still on it. */
-    Uint32      key_at;        /* Internal: when it went down. */
     int         editing;       /* A value is being typed. */
     char        typed[8];      /* Internal: digits typed so far. */
 } UiDial;
@@ -113,7 +111,7 @@ void ui_dial_draw(SDL_Renderer *renderer, const UiDial *dial,
 float ui_gear_scale(int ring_teeth, int wheel_teeth, int outside,
                     float max_radius, float span, float wheel_weight);
 
-/* Hit areas of the arrows (exposed for layout-independent tests). */
+/* Where a tap steps up or down (exposed for layout-independent tests). */
 SDL_Rect ui_dial_up_rect(const UiDial *dial);
 SDL_Rect ui_dial_down_rect(const UiDial *dial);
 

@@ -123,10 +123,10 @@ static void test_cache_turnover_and_release(SDL_Renderer *renderer)
     }
     for (int twice = 0; twice < 2; twice++) {
         clear(renderer);
-        relief_chevron(renderer, 50.0f, 50.0f, 10.0f, 5.0f, -1, GREY);
+        relief_slab(renderer, SQUARE, 12.0f, 4.0f, GREY);
         read_back(renderer);
-        CHECK(level(50, 45) > 60); /* the tip, on top */
-        CHECK(level(50, 55) == 0);
+        CHECK(level(50, 50) > 100);
+        CHECK(level(10, 50) == 0);
         relief_shutdown();
     }
     /* Nothing to draw, and nothing to crash on. */

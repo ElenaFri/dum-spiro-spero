@@ -20,15 +20,13 @@
 #define TOOTH_DEPTH 2.4f
 #define GEAR_BEVEL 2.0f
 #define TURN_STEPS 8       /* cached positions of a wheel between two teeth */
-#define CHEVRON_STROKE 2.4f
 
 typedef enum {
     KIND_SLAB,
     KIND_SHADOW,
     KIND_DRUM,
     KIND_BALL,
-    KIND_GEAR,
-    KIND_CHEVRON
+    KIND_GEAR
 } Kind;
 
 /* What a texture is computed from. Lengths are in quarter pixels; only 32-bit
@@ -40,7 +38,7 @@ typedef struct {
     Sint32 radius; /* slab, drum, shadow: corners; gear: outer */
     Sint32 extra;  /* slab: bevel; shadow: blur; gear: inner radius */
     Sint32 teeth;  /* gear: count, negative on the inner edge */
-    Sint32 turn;   /* gear: step within a tooth; chevron: direction */
+    Sint32 turn;   /* gear: step within a tooth */
     Uint32 color;
 } Shape;
 
@@ -80,16 +78,6 @@ static float round_box(float x, float y, float half_w, float half_h,
     return sqrtf(ox * ox + oy * oy) + SDL_min(SDL_max(qx, qy), 0.0f) - r;
 }
 
-static float segment(float x, float y, float ax, float ay, float bx, float by)
-{
-    float dx = bx - ax;
-    float dy = by - ay;
-    float t = clamp_f(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy),
-                      0.0f, 1.0f);
-
-    return hypotf(x - ax - t * dx, y - ay - t * dy);
-}
-
 /* Signed distance to the edge from (x, y), relative to the shape's centre. */
 static float distance(const Shape *shape, float x, float y)
 {
@@ -116,13 +104,6 @@ static float distance(const Shape *shape, float x, float y)
         }
         d = from_centre - outer;
         return inner > 0.0f ? SDL_max(d, inner - from_centre) : d;
-    }
-    if (shape->kind == KIND_CHEVRON) {
-        float tip = (float)shape->turn * half_h;
-
-        return SDL_min(segment(x, y, -half_w, -tip, 0.0f, tip),
-                       segment(x, y, 0.0f, tip, half_w, -tip)) -
-               CHEVRON_STROKE / 2.0f;
     }
     return round_box(x, y, half_w, half_h, pixels_of(shape->radius));
 }
@@ -193,7 +174,7 @@ static Uint32 shade(const Shape *shape, float x, float y)
         float v = 0.94f * y / (pixels_of(shape->h) / 2.0f);
 
         light = -0.6f * (1.0f - sqrtf(SDL_max(0.0f, 1.0f - v * v)));
-    } else if (shape->kind != KIND_CHEVRON) {
+    } else {
         light = edge_light(shape, x, y, d);
     }
 
@@ -359,16 +340,6 @@ void relief_gear(SDL_Renderer *renderer, float cx, float cy, float outer,
     shape.extra = quarters(inner);
     shape.teeth = teeth_inside ? -count : count;
     shape.turn = (Sint32)(within / tooth * TURN_STEPS) % TURN_STEPS;
-    put(renderer, &shape, cx, cy);
-}
-
-void relief_chevron(SDL_Renderer *renderer, float cx, float cy, float half_w,
-                    float half_h, int direction, SDL_Color color)
-{
-    Shape shape =
-        shape_of(KIND_CHEVRON, 2.0f * half_w, 2.0f * half_h, color);
-
-    shape.turn = direction < 0 ? -1 : 1;
     put(renderer, &shape, cx, cy);
 }
 
