@@ -19,7 +19,9 @@
 #define SLIDER_FIRST_Y 64
 #define SLIDER_H 64
 #define SLIDER_GAP 12
-#define MODE_Y (SLIDER_FIRST_Y + 4 * (SLIDER_H + SLIDER_GAP))
+#define PEN_DIAGRAM_H 44 /* ui.c: pen diagram strip height */
+#define SLIDER_D_H (SLIDER_H + PEN_DIAGRAM_H) /* pen slider carries its diagram */
+#define MODE_Y (SLIDER_FIRST_Y + 3 * (SLIDER_H + SLIDER_GAP) + SLIDER_D_H + SLIDER_GAP)
 #define MODE_BUTTON_H 140 /* Tall: animated diagram above the label. */
 #define BUTTONS_Y (MODE_Y + MODE_BUTTON_H + SLIDER_GAP)
 #define BUTTON_H 36

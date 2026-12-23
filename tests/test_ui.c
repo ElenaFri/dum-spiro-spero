@@ -201,6 +201,30 @@ static void test_draw_paths(void)
     s.rect.x = 10;
     s.rect.y = 10;
     s.rect.w = 200;
+    s.rect.h = 108; /* pen-slider height (SLIDER_H + diagram strip) */
+    s.icon = UI_SLIDER_ICON_PEN;
+    s.wheel_radius = 30.0; /* ratio 1.4: pen just outside the wheel */
+    ui_slider_draw(renderer, &s, &theme);
+
+    /* Very long arm (ratio 40): the clamp path. */
+    s.value = 200.0;
+    s.wheel_radius = 5.0;
+    ui_slider_draw(renderer, &s, &theme);
+
+    /* Pen at the wheel centre, degenerate guard (r = 0). */
+    s.value = 0.0;
+    s.wheel_radius = 0.0;
+    ui_slider_draw(renderer, &s, &theme);
+
+    /* Plain slider (no diagram). */
+    SDL_memset(&s, 0, sizeof(s));
+    s.label = "Rayon";
+    s.min = 0.0;
+    s.max = 100.0;
+    s.value = 42.0;
+    s.rect.x = 10;
+    s.rect.y = 10;
+    s.rect.w = 200;
     s.rect.h = 64;
     ui_slider_draw(renderer, &s, &theme);
 

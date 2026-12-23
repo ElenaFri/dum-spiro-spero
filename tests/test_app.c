@@ -35,11 +35,16 @@ static void test_layout_invariants(void)
     app_init(&app, window, renderer);
     app_layout(&app);
 
-    /* Sliders fill the panel inner width, stacked below the title. */
+    /* Sliders fill the panel inner width, stacked below the title. The pen
+     * slider is taller (its diagram) and the mode button follows it. */
     CHECK(app.slider_R.rect.x == PANEL_PAD);
     CHECK(app.slider_R.rect.w == PANEL_W - 2 * PANEL_PAD);
     CHECK(app.slider_r.rect.y == app.slider_R.rect.y + SLIDER_H + SLIDER_GAP);
     CHECK(app.slider_d.rect.y == app.slider_r.rect.y + SLIDER_H + SLIDER_GAP);
+    CHECK(app.slider_d.rect.h == SLIDER_D_H);
+    CHECK(app.slider_speed.rect.y ==
+          app.slider_d.rect.y + SLIDER_D_H + SLIDER_GAP);
+    CHECK(app.button_mode.rect.y == MODE_Y);
 
     /* Buttons sit side by side under the sliders, non-overlapping. */
     CHECK(app.button_draw.rect.y == BUTTONS_Y);

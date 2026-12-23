@@ -50,6 +50,11 @@ void ui_button_draw(SDL_Renderer *renderer, const UiButton *button,
 
 /* ---- Sliders ---------------------------------------------------------------- */
 
+typedef enum {
+    UI_SLIDER_ICON_NONE = 0,
+    UI_SLIDER_ICON_PEN /* Wheel + pen dot at the current distance. */
+} UiSliderIcon;
+
 typedef struct {
     const char *label;  /* Static string. */
     double      min;
@@ -59,6 +64,8 @@ typedef struct {
     int         decimals; /* Digits shown for the value (0 = integer). */
     SDL_Rect    rect;    /* Layout, set by the application each frame. */
     int         dragging; /* Internal. */
+    UiSliderIcon icon;   /* Optional illustrative diagram. */
+    double      wheel_radius; /* Pen diagram: the wheel's radius (r). */
 } UiSlider;
 
 /* Handles press/drag/release on the slider track. */

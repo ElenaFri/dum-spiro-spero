@@ -47,6 +47,8 @@ void app_init(App *app, SDL_Window *window, SDL_Renderer *renderer)
     app->slider_d.max = 200.0;
     app->slider_d.value = 60.0;
     app->slider_d.step = 1.0;
+    app->slider_d.icon = UI_SLIDER_ICON_PEN;
+    app->slider_d.wheel_radius = 60.0; /* kept in sync with slider_r */
 
     app->slider_speed.label = "Vitesse";
     app->slider_speed.min = 0.5;
@@ -90,8 +92,8 @@ void app_layout(App *app)
     app->slider_d.rect.x = PANEL_PAD;
     app->slider_d.rect.y = y;
     app->slider_d.rect.w = inner_w;
-    app->slider_d.rect.h = SLIDER_H;
-    y += SLIDER_H + SLIDER_GAP;
+    app->slider_d.rect.h = SLIDER_D_H; /* taller: carries the pen diagram */
+    y += SLIDER_D_H + SLIDER_GAP;
 
     app->slider_speed.rect.x = PANEL_PAD;
     app->slider_speed.rect.y = y;
@@ -236,6 +238,9 @@ void app_frame(void *arg)
     app->button_stop.enabled =
         app->spiro.has_curve && app->spiro.t < app->spiro.t_end;
     app->button_stop.label = app->spiro.running ? "Arr\u00eater" : "Reprendre";
+
+    /* The pen diagram always reflects the current wheel radius. */
+    app->slider_d.wheel_radius = app->slider_r.value;
 
     spiro_update(&app->spiro, dt);
 

@@ -27,6 +27,11 @@
 #define ICON_ORBIT_MS 4000
 #define ICON_REST_ANGLE 1.57079632679f /* resting pose: wheel at the bottom */
 
+/* Pen diagram geometry (slider icon): wheel + arm + pen dot. */
+#define PEN_DIAGRAM_H 44
+#define PEN_WHEEL_R 14.0f
+#define PEN_ARM_MAX 250.0f
+
 void ui_theme_default(UiTheme *t)
 {
     t->bg.r = 16;  t->bg.g = 18;  t->bg.b = 26;  t->bg.a = 255;   /* #10121a */
@@ -261,6 +266,39 @@ void ui_slider_event(UiSlider *slider, const SDL_Event *event)
     }
 }
 
+/* Draws the pen diagram: the wheel (its radius represents r) and the pen
+ * dot at the current distance d from the wheel's centre — the ratio that
+ * decides between soft curves (d < r) and loops (d > r). */
+static void ui_slider_draw_pen_diagram(SDL_Renderer *renderer,
+                                        const UiSlider *slider,
+                                        const UiTheme *theme)
+{
+    float x0 = (float)slider->rect.x + 18.0f;
+    float cy = (float)slider->rect.y + 22.0f + (float)PEN_DIAGRAM_H / 2.0f;
+    double ratio = slider->wheel_radius > 0.0
+                       ? slider->value / slider->wheel_radius
+                       : 0.0;
+    double arm = (double)PEN_WHEEL_R * ratio;
+    SDL_FRect pen;
+
+    if (arm > (double)PEN_ARM_MAX) {
+        arm = (double)PEN_ARM_MAX; /* very long arms clamp at the strip edge */
+    }
+
+    ui_draw_circle(renderer, x0, cy, PEN_WHEEL_R, theme->dim);
+    SDL_SetRenderDrawColor(renderer, theme->dim.r, theme->dim.g,
+                           theme->dim.b, theme->dim.a);
+    SDL_RenderDrawLineF(renderer, x0, cy, x0 + (float)arm, cy);
+
+    pen.w = 4.0f;
+    pen.h = 4.0f;
+    pen.x = x0 + (float)arm - 2.0f;
+    pen.y = cy - 2.0f;
+    SDL_SetRenderDrawColor(renderer, theme->accent.r, theme->accent.g,
+                           theme->accent.b, theme->accent.a);
+    SDL_RenderFillRectF(renderer, &pen);
+}
+
 void ui_slider_draw(SDL_Renderer *renderer, const UiSlider *slider,
                     const UiTheme *theme)
 {
@@ -279,6 +317,11 @@ void ui_slider_draw(SDL_Renderer *renderer, const UiSlider *slider,
         font_measure(value, theme->dim, &value_w, &value_h);
         font_draw(renderer, value, theme->dim,
                   slider->rect.x + slider->rect.w - value_w, slider->rect.y);
+    }
+
+    /* Optional illustrative diagram between the label line and the track. */
+    if (slider->icon == UI_SLIDER_ICON_PEN) {
+        ui_slider_draw_pen_diagram(renderer, slider, theme);
     }
 
     SDL_SetRenderDrawColor(renderer, theme->widget.r, theme->widget.g,
