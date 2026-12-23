@@ -155,10 +155,112 @@ static void test_quit_paths(void)
     dss_test_teardown(window, renderer);
 }
 
+static void test_wheel_fits_inside_ring(void)
+{
+    App app;
+    SDL_Window *window = NULL;
+    SDL_Renderer *renderer = NULL;
+    SDL_Event e;
+
+    if (dss_test_setup(&window, &renderer) != 0) {
+        dss_test_failures++;
+        return;
+    }
+    CHECK(font_init(renderer) == 0);
+    app_init(&app, window, renderer);
+    app_layout(&app);
+
+    /* Press on the far right of the Roue int\u00e9rieure track: raw value 100,
+     * clamped to R - 1 = 99 (the wheel must fit inside the ring). */
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = SDL_MOUSEBUTTONDOWN;
+    e.button.button = SDL_BUTTON_LEFT;
+    e.button.x = app.slider_r.rect.x + app.slider_r.rect.w - 1;
+    e.button.y = app.slider_r.rect.y + app.slider_r.rect.h - 10;
+    app_handle_event(&app, &e);
+    CHECK_F(app.slider_r.value == 99.0, "r=%f", app.slider_r.value);
+
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = SDL_MOUSEBUTTONUP;
+    app_handle_event(&app, &e);
+
+    /* Press on the far left of the Grand cercle track: raw value 20, clamped
+     * back up to r + 1 = 100. */
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = SDL_MOUSEBUTTONDOWN;
+    e.button.button = SDL_BUTTON_LEFT;
+    e.button.x = app.slider_R.rect.x;
+    e.button.y = app.slider_R.rect.y + app.slider_R.rect.h - 10;
+    app_handle_event(&app, &e);
+    CHECK_F(app.slider_R.value == 100.0, "R=%f", app.slider_R.value);
+
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = SDL_MOUSEBUTTONUP;
+    app_handle_event(&app, &e);
+
+    app_dispose(&app);
+    font_shutdown();
+    dss_test_teardown(window, renderer);
+}
+
+static void test_wheel_inside_outside_modes(void)
+{
+    App app;
+    SDL_Window *window = NULL;
+    SDL_Renderer *renderer = NULL;
+    SDL_Event e;
+
+    if (dss_test_setup(&window, &renderer) != 0) {
+        dss_test_failures++;
+        return;
+    }
+    CHECK(font_init(renderer) == 0);
+    app_init(&app, window, renderer);
+    app_layout(&app);
+
+    /* Outside mode: the wheel may exceed the ring (no constraint). */
+    click(&app, &app.button_mode.rect);
+    CHECK(app.wheel_outside == 1);
+    app_frame(&app);
+    CHECK(SDL_strcmp(app.button_mode.label,
+                    "Roule \u00e0 l'ext\u00e9rieur") == 0);
+
+    /* A wheel larger than the ring is legitimate outside: raw value kept. */
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = SDL_MOUSEBUTTONDOWN;
+    e.button.button = SDL_BUTTON_LEFT;
+    e.button.x = app.slider_r.rect.x + app.slider_r.rect.w - 1;
+    e.button.y = app.slider_r.rect.y + app.slider_r.rect.h - 10;
+    app_handle_event(&app, &e);
+    CHECK_F(app.slider_r.value == 100.0, "r=%f", app.slider_r.value);
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = SDL_MOUSEBUTTONUP;
+    app_handle_event(&app, &e);
+
+    /* Dessiner with outside mode creates an epitrochoid trace. */
+    click(&app, &app.button_draw.rect);
+    CHECK(app.spiro.running == 1);
+    CHECK(app.spiro.outer == 1);
+    CHECK(app.spiro.active_outer == 1);
+    app_frame(&app);
+
+    /* Back inside: the wheel-in-ring constraint is re-applied. */
+    app.slider_R.value = 50.0;
+    click(&app, &app.button_mode.rect);
+    CHECK(app.wheel_outside == 0);
+    CHECK_F(app.slider_r.value == 49.0, "r=%f", app.slider_r.value);
+
+    app_dispose(&app);
+    font_shutdown();
+    dss_test_teardown(window, renderer);
+}
+
 int main(void)
 {
     test_layout_invariants();
     test_draw_stop_workflow();
+    test_wheel_fits_inside_ring();
+    test_wheel_inside_outside_modes();
     test_quit_paths();
     return dss_test_result("test_app");
 }

@@ -260,6 +260,101 @@ static void test_by_step_also_closes(void)
     curv2d_curve_destroy(curve);
 }
 
+static void test_epitrochoid_mode(void)
+{
+    Spiro s;
+    curv2d_point_t p_start;
+    curv2d_point_t p_end;
+
+    spiro_init(&s);
+    s.outer = 1;
+    CHECK(spiro_start(&s) == 0);
+    CHECK(s.has_curve == 1);
+    CHECK(s.active_outer == 1);
+
+    /* Same closing period as the hypotrochoid: gcd(R + r, r) == gcd(R, r). */
+    CHECK_F(fabs(s.t_end - 3.0 * TWO_PI) < 1e-9, "t_end=%f", s.t_end);
+    CHECK(curv2d_curve_evaluate((const curv2d_curve_t *)s.curve, 0.0,
+                                &p_start) == CURV2D_OK);
+    CHECK(curv2d_curve_evaluate((const curv2d_curve_t *)s.curve, s.t_end,
+                                &p_end) == CURV2D_OK);
+    CHECK_F(fabs(p_start.x - p_end.x) < 1e-9, "dx=%g", p_start.x - p_end.x);
+    CHECK_F(fabs(p_start.y - p_end.y) < 1e-9, "dy=%g", p_start.y - p_end.y);
+
+    /* Mode is frozen at start: flipping `outer` afterwards does not change
+     * the active trace. */
+    s.outer = 0;
+    CHECK(s.active_outer == 1);
+
+    /* Epitrochoid with invalid parameters is rejected too. */
+    spiro_shutdown(&s);
+    s.outer = 1;
+    s.R = 0.0;
+    CHECK(spiro_start(&s) == -1);
+    CHECK(s.has_curve == 0);
+    spiro_shutdown(&s);
+}
+
+static void test_extreme_configurations(void)
+{
+    SDL_Window *window = NULL;
+    SDL_Renderer *renderer = NULL;
+    SDL_Rect canvas = {300, 0, 500, 600};
+    Spiro s;
+
+    spiro_init(&s);
+
+    /* Worst duration case: consecutive integers are coprime (97 windings).
+     * The adaptive speed must bound the trace time to ~30 s instead of
+     * ~3.5 min, and the completed trace (35k points) must draw. */
+    s.R = 200.0;
+    s.r = 97.0;
+    s.d = 60.0;
+    CHECK(spiro_start(&s) == 0);
+    CHECK_F(fabs(s.t_end - 97.0 * TWO_PI) < 1e-9, "t_end=%f", s.t_end);
+    CHECK_F(s.speed == 20.0, "speed=%f (doit etre borne au max)", s.speed);
+    CHECK_F(s.t_end / s.speed <= 40.0, "duree=%.1fs", s.t_end / s.speed);
+    spiro_update(&s, 1e6);
+    CHECK(s.t == s.t_end);
+    spiro_shutdown(&s);
+
+    /* Shortest case: a bare circle stays slow enough to watch (speed floor). */
+    spiro_init(&s);
+    s.R = 200.0;
+    s.r = 5.0; /* gcd 5 -> a single winding */
+    s.d = 0.0;
+    CHECK(spiro_start(&s) == 0);
+    CHECK_F(fabs(s.t_end - TWO_PI) < 1e-9, "t_end=%f", s.t_end);
+    CHECK_F(s.speed == 1.5, "speed=%f (doit etre borne au min)", s.speed);
+    spiro_shutdown(&s);
+
+    /* Wheel larger than the ring, outside mode: legitimate epitrochoid. */
+    spiro_init(&s);
+    s.outer = 1;
+    s.R = 20.0;
+    s.r = 100.0; /* gcd(120,100)=20 -> 5 windings */
+    s.d = 0.0;
+    CHECK(spiro_start(&s) == 0);
+    CHECK_F(fabs(s.t_end - 5.0 * TWO_PI) < 1e-9, "t_end=%f", s.t_end);
+    spiro_shutdown(&s);
+
+    /* The big trace needs a renderer for the draw path. */
+    if (dss_test_setup(&window, &renderer) != 0) {
+        dss_test_failures++;
+        return;
+    }
+    spiro_init(&s);
+    s.R = 101.0; /* coprime with 100: 100 windings */
+    s.r = 100.0;
+    s.d = 200.0;
+    CHECK(spiro_start(&s) == 0);
+    spiro_update(&s, 1e6);
+    spiro_draw(&s, renderer, canvas); /* 36k points: must not fail */
+    spiro_shutdown(&s);
+
+    dss_test_teardown(window, renderer);
+}
+
 static void test_draw_paths(void)
 {
     SDL_Window *window = NULL;
@@ -303,6 +398,8 @@ int main(void)
     test_restart_resets();
     test_resume();
     test_active_params_frozen();
+    test_epitrochoid_mode();
+    test_extreme_configurations();
     test_closes_exactly_at_period();
     test_final_sample_is_the_closing_point();
     test_by_step_also_closes();

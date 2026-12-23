@@ -13,17 +13,20 @@
 #include <SDL2/SDL.h>
 
 typedef struct {
-    /* Current spirograph parameters (driven by the UI sliders); they apply
-     * to the NEXT "Dessiner". */
+    /* Current spirograph parameters (driven by the UI); they apply to the
+     * NEXT "Dessiner". `outer` selects the curve family: 0 = the wheel rolls
+     * INSIDE the fixed circle (hypotrochoid), 1 = OUTSIDE (epitrochoid). */
     double R; /* Fixed-circle radius. */
     double r; /* Rolling-circle radius. */
     double d; /* Pen offset from the rolling circle's centre. */
+    int    outer;
 
     /* Parameters of the ACTIVE trace (frozen at start, so live slider
      * changes never distort a drawing in progress). */
     double active_R;
     double active_r;
     double active_d;
+    int    active_outer;
 
     /* Active trace. `curve` is owned by the session; NULL before the first
      * "Dessiner". */

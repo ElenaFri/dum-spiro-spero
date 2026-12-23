@@ -18,8 +18,16 @@
 /* Trace resolution: one sample per degree of t. */
 #define SPIRO_STEP (SPIRO_TWO_PI / 360.0)
 
-/* Winding budget for non-integer (never-closing) R:r ratios. */
+/* Winding budget for non-integer (never-closing) R:r ratios. Unreachable
+ * from the UI (integer-snapped sliders) — defensive only. */
 #define SPIRO_FALLBACK_TEND (20.0 * SPIRO_TWO_PI)
+
+/* Adaptive speed: aim for this trace duration, clamped so short traces
+ * stay watchable and extreme ones (e.g. 97 windings) complete in bounded
+ * time instead of minutes at a fixed rate. */
+#define SPIRO_TRACE_TARGET_S 10.0
+#define SPIRO_SPEED_MIN 1.5
+#define SPIRO_SPEED_MAX 20.0
 
 /* Screen-space margin around the curve, as a fraction of the canvas. */
 #define SPIRO_FIT_MARGIN 0.90
@@ -48,9 +56,11 @@ void spiro_init(Spiro *spiro)
     spiro->R = 100.0;
     spiro->r = 60.0;
     spiro->d = 60.0;
+    spiro->outer = 0;
     spiro->active_R = 0.0;
     spiro->active_r = 0.0;
     spiro->active_d = 0.0;
+    spiro->active_outer = 0;
     spiro->curve = NULL;
     spiro->has_curve = 0;
     spiro->running = 0;
@@ -69,24 +79,38 @@ void spiro_shutdown(Spiro *spiro)
 
 int spiro_start(Spiro *spiro)
 {
-    curv2d_hypotrochoid_params_t params;
     curv2d_status_t status;
 
     spiro_shutdown(spiro);
 
-    params.R = spiro->R;
-    params.r = spiro->r;
-    params.d = spiro->d;
+    /* Hypotrochoid (wheel inside) or epitrochoid (wheel outside). Both
+     * close over 2*pi * r/gcd(R, r) since gcd(R +/- r, r) == gcd(R, r). */
+    if (spiro->outer) {
+        curv2d_epitrochoid_params_t params;
 
-    status = curv2d_hypotrochoid_create(&params, (curv2d_curve_t **)&spiro->curve);
+        params.R = spiro->R;
+        params.r = spiro->r;
+        params.d = spiro->d;
+        status = curv2d_epitrochoid_create(&params,
+                                           (curv2d_curve_t **)&spiro->curve);
+    } else {
+        curv2d_hypotrochoid_params_t params;
+
+        params.R = spiro->R;
+        params.r = spiro->r;
+        params.d = spiro->d;
+        status = curv2d_hypotrochoid_create(&params,
+                                            (curv2d_curve_t **)&spiro->curve);
+    }
     if (status != CURV2D_OK) {
-        SDL_Log("curv2d_hypotrochoid_create failed: %d", (int)status);
+        SDL_Log("trochoid create failed: %d", (int)status);
         return -1;
     }
     spiro->has_curve = 1;
     spiro->active_R = spiro->R;
     spiro->active_r = spiro->r;
     spiro->active_d = spiro->d;
+    spiro->active_outer = spiro->outer;
 
     /* Exact closing period when R:r is an integer ratio; winding budget
      * otherwise (the curve never closes). */
@@ -107,6 +131,18 @@ int spiro_start(Spiro *spiro)
 
     spiro->t = 0.0;
     spiro->running = 1;
+
+    /* Speed adapts to the trace length: ~SPIRO_TRACE_TARGET_S seconds for
+     * a typical curve, bounded between SPIRO_SPEED_MIN and SPIRO_SPEED_MAX
+     * (so a 97-winding mandala takes ~30 s instead of ~3.5 min, and a bare
+     * circle stays slow enough to watch). */
+    spiro->speed = spiro->t_end / SPIRO_TRACE_TARGET_S;
+    if (spiro->speed < SPIRO_SPEED_MIN) {
+        spiro->speed = SPIRO_SPEED_MIN;
+    }
+    if (spiro->speed > SPIRO_SPEED_MAX) {
+        spiro->speed = SPIRO_SPEED_MAX;
+    }
     return 0;
 }
 
@@ -153,10 +189,15 @@ void spiro_draw(const Spiro *spiro, SDL_Renderer *renderer, SDL_Rect canvas)
         return;
     }
 
-    /* World -> screen: hypotrochoid points stay within |R - r| + d of the
-     * origin (triangle inequality), using the trace's OWN parameters so a
-     * live slider change never rescales the drawing. */
-    extent = fabs(spiro->active_R - spiro->active_r) + spiro->active_d;
+    /* World -> screen: hypotrochoid points stay within |R - r| + d and
+     * epitrochoid points within (R + r) + d of the origin (triangle
+     * inequality), using the trace's OWN parameters so a live slider change
+     * never rescales the drawing. */
+    if (spiro->active_outer) {
+        extent = spiro->active_R + spiro->active_r + spiro->active_d;
+    } else {
+        extent = fabs(spiro->active_R - spiro->active_r) + spiro->active_d;
+    }
     if (extent < 1e-6) {
         extent = 1e-6; /* Degenerate curve (a point); avoid a huge scale. */
     }

@@ -30,23 +30,27 @@ void app_init(App *app, SDL_Window *window, SDL_Renderer *renderer)
 
     ui_theme_default(&app->theme);
 
-    app->slider_R.label = "Rayon fixe R";
+    app->slider_R.label = "Grand cercle";
     app->slider_R.min = 20.0;
     app->slider_R.max = 200.0;
     app->slider_R.value = 100.0;
     app->slider_R.step = 1.0; /* Integer radii: R:r stays rational, every curve closes. */
 
-    app->slider_r.label = "Rayon roulant r";
+    app->slider_r.label = "Roue";
     app->slider_r.min = 5.0;
     app->slider_r.max = 100.0;
     app->slider_r.value = 60.0;
     app->slider_r.step = 1.0;
 
-    app->slider_d.label = "Distance du stylo d";
+    app->slider_d.label = "Position du stylo";
     app->slider_d.min = 0.0;
     app->slider_d.max = 200.0;
     app->slider_d.value = 60.0;
     app->slider_d.step = 1.0;
+
+    app->button_mode.label = "Roule \u00e0 l'int\u00e9rieur";
+    app->button_mode.enabled = 1;
+    app->wheel_outside = 0;
 
     app->button_draw.label = "Dessiner";
     app->button_draw.enabled = 1;
@@ -80,6 +84,11 @@ void app_layout(App *app)
     app->slider_d.rect.w = inner_w;
     app->slider_d.rect.h = SLIDER_H;
 
+    app->button_mode.rect.x = PANEL_PAD;
+    app->button_mode.rect.y = MODE_Y;
+    app->button_mode.rect.w = inner_w;
+    app->button_mode.rect.h = BUTTON_H;
+
     app->button_draw.rect.x = PANEL_PAD;
     app->button_draw.rect.y = BUTTONS_Y;
     app->button_draw.rect.w = (inner_w - 10) / 2;
@@ -96,6 +105,29 @@ void app_sync_params(App *app)
     app->spiro.R = app->slider_R.value;
     app->spiro.r = app->slider_r.value;
     app->spiro.d = app->slider_d.value;
+    app->spiro.outer = app->wheel_outside;
+}
+
+/* Inside mode: the wheel must fit inside the ring, like on a real
+ * spirograph (R >= r + 1). Outside mode (epitrochoid), any wheel size is
+ * valid. The slider being dragged yields; the "Grand cercle" /
+ * "Roue" labels stay truthful for every reachable configuration. */
+static void app_constrain_sliders(App *app)
+{
+    if (app->wheel_outside) {
+        return;
+    }
+    if (app->slider_r.dragging) {
+        if (app->slider_r.value > app->slider_R.value - 1.0) {
+            app->slider_r.value = app->slider_R.value - 1.0;
+        }
+    } else if (app->slider_R.dragging) {
+        if (app->slider_R.value < app->slider_r.value + 1.0) {
+            app->slider_R.value = app->slider_r.value + 1.0;
+        }
+    } else if (app->slider_r.value > app->slider_R.value - 1.0) {
+        app->slider_r.value = app->slider_R.value - 1.0;
+    }
 }
 
 void app_handle_event(App *app, const SDL_Event *event)
@@ -116,6 +148,13 @@ void app_handle_event(App *app, const SDL_Event *event)
     ui_slider_event(&app->slider_R, event);
     ui_slider_event(&app->slider_r, event);
     ui_slider_event(&app->slider_d, event);
+    app_constrain_sliders(app);
+
+    if (ui_button_event(&app->button_mode, event)) {
+        /* Toggle the wheel placement; re-clamp when coming back inside. */
+        app->wheel_outside = !app->wheel_outside;
+        app_constrain_sliders(app);
+    }
 
     if (ui_button_event(&app->button_draw, event)) {
         app_sync_params(app);
@@ -162,6 +201,11 @@ void app_frame(void *arg)
         app->running = SDL_FALSE;
     }
 
+    /* The mode button reflects the wheel placement (hypotrochoid vs
+     * epitrochoid). */
+    app->button_mode.label = app->wheel_outside ? "Roule \u00e0 l'ext\u00e9rieur"
+                                                 : "Roule \u00e0 l'int\u00e9rieur";
+
     /* The second button toggles Arr\u00eater / Reprendre; it is only active
      * while an incomplete trace exists. */
     app->button_stop.enabled =
@@ -207,6 +251,7 @@ void app_frame(void *arg)
     ui_slider_draw(app->renderer, &app->slider_R, &app->theme);
     ui_slider_draw(app->renderer, &app->slider_r, &app->theme);
     ui_slider_draw(app->renderer, &app->slider_d, &app->theme);
+    ui_button_draw(app->renderer, &app->button_mode, &app->theme);
     ui_button_draw(app->renderer, &app->button_draw, &app->theme);
     ui_button_draw(app->renderer, &app->button_stop, &app->theme);
 

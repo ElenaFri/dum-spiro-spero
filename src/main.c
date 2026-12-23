@@ -59,6 +59,8 @@ int main(int argc, char *argv[])
         SDL_Quit();
         return EXIT_FAILURE;
     }
+    /* The left panel needs ~390 px of height to fit; keep the canvas usable. */
+    SDL_SetWindowMinimumSize(app.window, 720, 480);
 
     app.renderer = SDL_CreateRenderer(app.window, -1, 0);
     if (app.renderer == NULL) {
