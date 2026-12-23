@@ -2,6 +2,7 @@
  * Dum Spiro Spero — sober UI widgets (buttons, sliders) on SDL2.
  * See ui.h for the contract.
  */
+#include <math.h>
 #include <stdio.h>
 
 #include <SDL2/SDL.h>
@@ -9,10 +10,22 @@
 #include "font.h"
 #include "ui.h"
 
+#define UI_TWO_PI 6.28318530717958647692
+
 #define BUTTON_H     36
 #define SLIDER_TRACK_H 10
 #define SLIDER_HANDLE_W 10
 #define SLIDER_HANDLE_H 20
+
+/* Icon geometry (mode button): a large diagram on top of the label. The
+ * wheel rolls along the ring — tangentially correct — and the animation
+ * plays only while the (enabled) button is hovered. */
+#define ICON_AREA_H 100
+#define ICON_RING_R 30.0f
+#define ICON_WHEEL_R 10.0f
+#define ICON_SEGMENTS 48
+#define ICON_ORBIT_MS 4000
+#define ICON_REST_ANGLE 1.57079632679f /* resting pose: wheel at the bottom */
 
 void ui_theme_default(UiTheme *t)
 {
@@ -55,6 +68,74 @@ int ui_button_event(UiButton *button, const SDL_Event *event)
     return 0;
 }
 
+static void ui_draw_circle(SDL_Renderer *renderer, float cx, float cy,
+                           float radius, SDL_Color color)
+{
+    SDL_FPoint pts[ICON_SEGMENTS + 1];
+    int i;
+
+    for (i = 0; i <= ICON_SEGMENTS; i++) {
+        float a = (float)UI_TWO_PI * (float)i / (float)ICON_SEGMENTS;
+
+        pts[i].x = cx + radius * cosf(a);
+        pts[i].y = cy + radius * sinf(a);
+    }
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    SDL_RenderDrawLinesF(renderer, pts, ICON_SEGMENTS + 1);
+}
+
+/* Orbit angle of the wheel around the ring: animated while hovered (and
+ * enabled), static resting pose otherwise. */
+static float icon_orbit_angle(const UiButton *button)
+{
+    if (button->enabled && button_hovered(button)) {
+        Uint32 ticks = SDL_GetTicks();
+
+        return (float)UI_TWO_PI * (float)(ticks % ICON_ORBIT_MS) /
+               (float)ICON_ORBIT_MS;
+    }
+    return ICON_REST_ANGLE;
+}
+
+/* Draws the mode diagram: the fixed circle, the wheel rolling inside or
+ * outside of it (tangent, with its true rolling rotation shown by a spoke
+ * and pen dot). Centred horizontally, in the top ICON_AREA_H of the
+ * button. */
+static void ui_button_draw_icon(SDL_Renderer *renderer, const UiButton *button,
+                                const UiTheme *theme)
+{
+    float cx = (float)button->rect.x + (float)button->rect.w / 2.0f;
+    float cy = (float)button->rect.y + (float)ICON_AREA_H / 2.0f;
+    int inside = button->icon == UI_BUTTON_ICON_WHEEL_INSIDE;
+    float orbit = inside ? (ICON_RING_R - ICON_WHEEL_R)
+                         : (ICON_RING_R + ICON_WHEEL_R);
+    float theta = icon_orbit_angle(button);
+    float wx = cx + orbit * cosf(theta);
+    float wy = cy + orbit * sinf(theta);
+    /* True rolling rotation of the wheel (matches the trochoid math). */
+    float ratio = inside ? -(ICON_RING_R - ICON_WHEEL_R) / ICON_WHEEL_R
+                          : (ICON_RING_R + ICON_WHEEL_R) / ICON_WHEEL_R;
+    float phi = ratio * theta;
+    SDL_Color ring = button->enabled ? theme->text : theme->dim;
+    SDL_Color wheel = button->enabled ? theme->accent : theme->dim;
+    SDL_FRect pen;
+
+    ui_draw_circle(renderer, cx, cy, ICON_RING_R, ring);
+    ui_draw_circle(renderer, wx, wy, ICON_WHEEL_R, wheel);
+
+    /* Spoke + pen dot at its tip: the wheel's rotation is visible. */
+    SDL_SetRenderDrawColor(renderer, wheel.r, wheel.g, wheel.b, wheel.a);
+    SDL_RenderDrawLineF(renderer, wx, wy,
+                        wx + ICON_WHEEL_R * cosf(phi),
+                        wy + ICON_WHEEL_R * sinf(phi));
+    pen.w = 4.0f;
+    pen.h = 4.0f;
+    pen.x = wx + ICON_WHEEL_R * cosf(phi) - 2.0f;
+    pen.y = wy + ICON_WHEEL_R * sinf(phi) - 2.0f;
+    SDL_SetRenderDrawColor(renderer, ring.r, ring.g, ring.b, ring.a);
+    SDL_RenderFillRectF(renderer, &pen);
+}
+
 void ui_button_draw(SDL_Renderer *renderer, const UiButton *button,
                     const UiTheme *theme)
 {
@@ -63,12 +144,25 @@ void ui_button_draw(SDL_Renderer *renderer, const UiButton *button,
     SDL_Color label_color = button->enabled ? theme->text : theme->dim;
     int label_w = 0;
     int label_h = 0;
+    int label_y;
 
     SDL_SetRenderDrawColor(renderer, fill.r, fill.g, fill.b, fill.a);
     SDL_RenderFillRect(renderer, &button->rect);
     SDL_SetRenderDrawColor(renderer, theme->border.r, theme->border.g,
                             theme->border.b, theme->border.a);
     SDL_RenderDrawRect(renderer, &button->rect);
+
+    /* Tall layout for icon buttons: the diagram fills the top area, the
+     * label is centred in the strip below it. */
+    if (button->icon != UI_BUTTON_ICON_NONE) {
+        ui_button_draw_icon(renderer, button, theme);
+        label_y = button->rect.y + ICON_AREA_H;
+        font_measure(button->label, label_color, &label_w, &label_h);
+        font_draw(renderer, button->label, label_color,
+                  button->rect.x + (button->rect.w - label_w) / 2,
+                  label_y + ((button->rect.h - ICON_AREA_H) - label_h) / 2);
+        return;
+    }
 
     font_measure(button->label, label_color, &label_w, &label_h);
     font_draw(renderer, button->label, label_color,

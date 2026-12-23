@@ -215,6 +215,21 @@ static void test_draw_paths(void)
     b.enabled = 0;
     ui_button_draw(renderer, &b, &theme);
 
+    /* Mode buttons with the wheel diagram: inside and outside, hovered
+     * (animated path, mouse warped onto the button) and at rest. */
+    b.icon = UI_BUTTON_ICON_WHEEL_INSIDE;
+    b.enabled = 1;
+    b.rect.h = 140;
+    SDL_WarpMouseInWindow(window, b.rect.x + b.rect.w / 2,
+                          b.rect.y + b.rect.h / 2);
+    ui_button_draw(renderer, &b, &theme);
+    b.icon = UI_BUTTON_ICON_WHEEL_OUTSIDE;
+    ui_button_draw(renderer, &b, &theme);
+    SDL_WarpMouseInWindow(window, 0, 0); /* leave: resting pose */
+    ui_button_draw(renderer, &b, &theme);
+    b.enabled = 0;
+    ui_button_draw(renderer, &b, &theme);
+
     font_shutdown();
     dss_test_teardown(window, renderer);
 }

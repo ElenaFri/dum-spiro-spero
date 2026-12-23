@@ -57,6 +57,7 @@ void app_init(App *app, SDL_Window *window, SDL_Renderer *renderer)
 
     app->button_mode.label = "Roule \u00e0 l'int\u00e9rieur";
     app->button_mode.enabled = 1;
+    app->button_mode.icon = UI_BUTTON_ICON_WHEEL_INSIDE;
     app->wheel_outside = 0;
 
     app->button_draw.label = "Dessiner";
@@ -100,7 +101,7 @@ void app_layout(App *app)
     app->button_mode.rect.x = PANEL_PAD;
     app->button_mode.rect.y = MODE_Y;
     app->button_mode.rect.w = inner_w;
-    app->button_mode.rect.h = BUTTON_H;
+    app->button_mode.rect.h = MODE_BUTTON_H;
 
     app->button_draw.rect.x = PANEL_PAD;
     app->button_draw.rect.y = BUTTONS_Y;
@@ -222,9 +223,13 @@ void app_frame(void *arg)
     }
 
     /* The mode button reflects the wheel placement (hypotrochoid vs
-     * epitrochoid). */
+     * epitrochoid) and is disabled while a trace is in progress. */
     app->button_mode.label = app->wheel_outside ? "Roule \u00e0 l'ext\u00e9rieur"
                                                  : "Roule \u00e0 l'int\u00e9rieur";
+    app->button_mode.icon = app->wheel_outside
+                                ? UI_BUTTON_ICON_WHEEL_OUTSIDE
+                                : UI_BUTTON_ICON_WHEEL_INSIDE;
+    app->button_mode.enabled = !app->spiro.running;
 
     /* The second button toggles Arr\u00eater / Reprendre; it is only active
      * while an incomplete trace exists. */

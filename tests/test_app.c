@@ -48,6 +48,12 @@ static void test_layout_invariants(void)
     CHECK(app.button_draw.rect.x + app.button_draw.rect.w <=
           app.button_stop.rect.x);
 
+    /* The mode button is tall: animated diagram above its label. */
+    CHECK(app.button_mode.rect.y == MODE_Y);
+    CHECK(app.button_mode.rect.h == MODE_BUTTON_H);
+    CHECK(app.button_draw.rect.y >=
+          app.button_mode.rect.y + app.button_mode.rect.h);
+
     app_dispose(&app);
     font_shutdown();
     dss_test_teardown(window, renderer);
@@ -245,6 +251,17 @@ static void test_wheel_inside_outside_modes(void)
     CHECK(app.spiro.outer == 1);
     CHECK(app.spiro.active_outer == 1);
     app_frame(&app);
+
+    /* While drawing, the mode button is disabled and ignores clicks. */
+    app_frame(&app);
+    CHECK(app.button_mode.enabled == 0);
+    click(&app, &app.button_mode.rect);
+    CHECK(app.wheel_outside == 1);
+
+    /* Stopping the trace re-enables the mode button. */
+    click(&app, &app.button_stop.rect);
+    app_frame(&app);
+    CHECK(app.button_mode.enabled == 1);
 
     /* Back inside: the wheel-in-ring constraint is re-applied. */
     app.slider_R.value = 50.0;

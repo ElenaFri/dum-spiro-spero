@@ -59,8 +59,8 @@ int main(int argc, char *argv[])
         SDL_Quit();
         return EXIT_FAILURE;
     }
-    /* The left panel (4 sliders + 3 buttons) needs ~470 px of height. */
-    SDL_SetWindowMinimumSize(app.window, 720, 520);
+    /* The left panel (4 sliders + tall mode button + 2 buttons) needs ~575 px. */
+    SDL_SetWindowMinimumSize(app.window, 720, 600);
 
     app.renderer = SDL_CreateRenderer(app.window, -1, 0);
     if (app.renderer == NULL) {

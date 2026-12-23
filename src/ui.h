@@ -28,10 +28,18 @@ void ui_theme_default(UiTheme *theme);
 
 /* ---- Buttons ---------------------------------------------------------------- */
 
+/* Small pictogram drawn on the left of a button (SDL primitives, no assets). */
+typedef enum {
+    UI_BUTTON_ICON_NONE = 0,
+    UI_BUTTON_ICON_WHEEL_INSIDE,  /* Wheel rolling inside the fixed circle. */
+    UI_BUTTON_ICON_WHEEL_OUTSIDE  /* Wheel rolling outside the fixed circle. */
+} UiButtonIcon;
+
 typedef struct {
     const char *label;  /* Static string. */
     SDL_Rect    rect;   /* Layout, set by the application each frame. */
     int         enabled;
+    UiButtonIcon icon;  /* Optional pictogram on the left. */
 } UiButton;
 
 /* Returns 1 when the button is activated (left press inside, enabled). */
