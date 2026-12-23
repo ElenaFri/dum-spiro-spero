@@ -6,6 +6,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Dum Spiro Spero : exploration interactive de spirographes. Réglez les rayons R et r et la distance du stylo, puis regardez la courbe se dérouler jusqu'à sa fermeture exacte.">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <title>Dum Spiro Spero</title>
   <style>
@@ -16,6 +17,10 @@
       background: #10121a;
       overflow: hidden;
     }
+    main {
+      display: block;
+      height: 100%;
+    }
     canvas {
       display: block;
       width: 100%;
@@ -24,13 +29,15 @@
   </style>
 </head>
 <body>
-  <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
-  <!-- Integration glue: newer Emscripten runtimes no longer auto-detect the
-       canvas by element id; a custom shell must hand it to the WASM loader
-       explicitly. This is toolchain configuration, not application code. -->
-  <script>
-    var Module = { canvas: document.getElementById("canvas") };
-  </script>
-  {{{ SCRIPT }}}
+  <main>
+    <canvas id="canvas" aria-label="Zone de dessin du spirographe" oncontextmenu="event.preventDefault()"></canvas>
+    <!-- Integration glue: newer Emscripten runtimes no longer auto-detect the
+         canvas by element id; a custom shell must hand it to the WASM loader
+         explicitly. This is toolchain configuration, not application code. -->
+    <script>
+      var Module = { canvas: document.getElementById("canvas") };
+    </script>
+    {{{ SCRIPT }}}
+  </main>
 </body>
 </html>
