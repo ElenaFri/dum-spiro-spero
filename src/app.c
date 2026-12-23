@@ -15,11 +15,13 @@
 #define RING_MAX 200
 #define WHEEL_MIN 5
 #define WHEEL_MAX 100
-#define PEN_MAX 99 /* % of the wheel's radius: strictly inside the wheel */
+#define PEN_MIN 10 /* % of the wheel's radius: nearer the centre, the figure */
+                   /* hardly differs from a circle */
+#define PEN_MAX 99 /* strictly inside the wheel */
 
 /* Keeps every configuration physically possible, like on a real spirograph:
- * - the pen is in a hole of the wheel: below 100 % of its radius (fixed
- *   dial range);
+ * - the pen is in a hole of the wheel: off its centre and below 100 % of its
+ *   radius (fixed dial range);
  * - inside mode, the wheel fits in the ring: r < R.
  * The limits are set on the dials themselves, so the value being changed
  * stops at the limit. */
@@ -128,7 +130,7 @@ void app_init(App *app, SDL_Window *window, SDL_Renderer *renderer)
     app->dial_d.unit = "% du rayon";
     app->dial_d.short_label = "Stylo";
     app->dial_d.short_unit = "%";
-    app->dial_d.min = 0;
+    app->dial_d.min = PEN_MIN;
     app->dial_d.max = PEN_MAX;
     app->dial_d.value = 67;
 

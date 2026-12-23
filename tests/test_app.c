@@ -20,6 +20,8 @@ static void click(App *app, const SDL_Rect *rect)
 }
 
 static void press(App *app, SDL_Rect arrow);
+static void send_key(App *app, SDL_Keycode key);
+static void send_text(App *app, const char *text);
 
 /* Drags the number of a dial by dy pixels (negative: up, increases). */
 static void drag(App *app, const UiDial *dial, int dy)
@@ -367,7 +369,14 @@ static void test_wheel_fits_inside_ring(void)
     drag(&app, &app.dial_R, 500);
     CHECK_F(app.dial_R.value == 100, "R=%d", app.dial_R.value);
 
-    /* The pen stays inside the wheel: 99 % of its radius at most. */
+    /* The pen stays off the centre and inside the wheel: 10 to 99 % of its
+     * radius. */
+    drag(&app, &app.dial_d, 500);
+    CHECK_F(app.dial_d.value == 10, "d=%d", app.dial_d.value);
+    drag(&app, &app.dial_d, 0);
+    send_text(&app, "3");
+    send_key(&app, SDLK_RETURN);
+    CHECK_F(app.dial_d.value == 10, "d=%d", app.dial_d.value);
     drag(&app, &app.dial_d, -500);
     CHECK_F(app.dial_d.value == 99, "d=%d", app.dial_d.value);
 

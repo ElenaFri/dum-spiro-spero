@@ -10,7 +10,7 @@ Powered by [libcurv2d](https://github.com/ElenaFri/libcurv2d), its underlying C 
 
 - Hypotrochoids (wheel inside, *Roule à l'intérieur*) and epitrochoids (wheel outside, *Roule à l'extérieur*).
 - Fixed circle (*Grand cercle*, 20–200 teeth) and wheel (*Roue*, 5–100 teeth), in whole teeth as on a real spirograph: every curve closes exactly.
-- Pen position (*Position du stylo*), 0–99 % of the wheel's radius: the pen is always inside the wheel.
+- Pen position (*Position du stylo*), 10–99 % of the wheel's radius: the pen is always inside the wheel, and far enough from its centre to draw more than a circle.
 - A wheel rolling inside is always smaller than the circle. Each card shows the range currently allowed.
 - Each value can be typed (click the number, then *Enter*), dragged up or down, stepped with the arrows or the mouse wheel. It never goes past its limits.
 - The pictograms show the circle and the wheel to scale; hovering their card makes the wheel roll.
