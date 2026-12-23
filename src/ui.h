@@ -54,7 +54,8 @@ void ui_button_draw(SDL_Renderer *renderer, const UiButton *button,
  * elsewhere validates, Escape cancels), click the arrows, or use the mouse
  * wheel over the card. A caption gives the
  * allowed range and unit; an arrow is faded once its limit is reached.
- * Hovering a circle/wheel card makes the wheel of its pictogram roll. */
+ * Hovering a circle/wheel card makes the wheel of its pictogram roll.
+ * A touch never opens the typing field: no keyboard would appear. */
 typedef enum {
     UI_DIAL_ICON_RING = 0, /* Ring + wheel, the ring filled. */
     UI_DIAL_ICON_WHEEL,    /* Ring + wheel, the wheel filled. */
@@ -75,6 +76,9 @@ typedef struct {
     int         wheel_teeth;
     int         pen_percent;   /* Pen shown on the rolling wheel. */
     int         locked;        /* Greyed out and not adjustable. */
+    int         compact;       /* Narrow card: everything stacked. */
+    const char *short_label;   /* Used when `label` overflows a compact */
+    const char *short_unit;    /* card, likewise for `unit`; may be NULL. */
     int         dragging;      /* Internal: the number is being held. */
     int         moved;         /* Internal: held and dragged, not clicked. */
     int         drag_y;        /* Internal: pointer y at drag start. */

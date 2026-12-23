@@ -33,7 +33,7 @@ static void find_pen(Scene *scene, SDL_Renderer *renderer, const Spiro *spiro,
 {
     static Uint32 without[W * H];
     SDL_Rect canvas = {0, 0, W, H};
-    SDL_Rect sheet = scene_paper_rect(canvas);
+    SDL_Rect sheet = scene_paper_rect(canvas, scene_edge_height(canvas));
     SDL_Texture *pen = scene->pen;
 
     scene->pen = NULL;
@@ -68,7 +68,7 @@ static void render(Scene *scene, SDL_Renderer *renderer, const Spiro *spiro,
                    int *on_sheet, int *off_sheet)
 {
     SDL_Rect canvas = {0, 0, W, H};
-    SDL_Rect sheet = scene_paper_rect(canvas);
+    SDL_Rect sheet = scene_paper_rect(canvas, scene_edge_height(canvas));
     SDL_Texture *pen = scene->pen;
     int was_loaded = scene->loaded;
 
@@ -101,12 +101,13 @@ static void test_sheet_fits_the_table(void)
 
     for (size_t i = 0; i < SDL_arraysize(sizes); i++) {
         SDL_Rect canvas = {300, 0, sizes[i][0], sizes[i][1]};
-        SDL_Rect s = scene_paper_rect(canvas);
+        SDL_Rect s = scene_paper_rect(canvas, 56);
 
         CHECK(s.x >= canvas.x && s.x + s.w <= canvas.x + canvas.w);
         CHECK(s.y >= canvas.y && s.y + s.h <= canvas.y + canvas.h - 56);
         if (canvas.w >= 300) { /* room for the pen on the right */
-            CHECK(canvas.x + canvas.w - (s.x + s.w) >= 72);
+            CHECK(canvas.x + canvas.w - (s.x + s.w) >=
+                  SDL_clamp(canvas.w / 10, 30, 72));
             CHECK_F(abs(SDL_max(s.w, s.h) * 1000 / SDL_min(s.w, s.h) - 1414) < 8,
                     "%dx%d", s.w, s.h);
         }
@@ -118,7 +119,7 @@ static void test_wood_paper_and_ink(void)
     SDL_Window *window = NULL;
     SDL_Renderer *renderer = NULL;
     SDL_Rect canvas = {0, 0, W, H};
-    SDL_Rect sheet = scene_paper_rect(canvas);
+    SDL_Rect sheet = scene_paper_rect(canvas, scene_edge_height(canvas));
     Scene scene;
     Spiro spiro;
     SDL_Color c;

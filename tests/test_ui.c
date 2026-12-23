@@ -405,6 +405,25 @@ static void test_draw_paths(void)
         SDL_PumpEvents();
     }
 
+    /* Compact cards: too narrow for the full texts, then cut short too. */
+    {
+        UiDial d;
+
+        SDL_memset(&d, 0, sizeof(d));
+        d.label = "Position du stylo";
+        d.short_label = "Stylo";
+        d.unit = "% du rayon";
+        d.short_unit = "%";
+        d.icon = UI_DIAL_ICON_PEN;
+        d.compact = 1;
+        d.max = 99;
+        d.value = 67;
+        d.rect = (SDL_Rect){10, 10, 92, 156};
+        ui_dial_draw(renderer, &d, &theme);
+        d.rect.h = 140;
+        ui_dial_draw(renderer, &d, &theme);
+    }
+
     font_shutdown();
     dss_test_teardown(window, renderer);
 }

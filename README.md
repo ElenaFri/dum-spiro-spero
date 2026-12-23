@@ -15,6 +15,7 @@ Powered by [libcurv2d](https://github.com/ElenaFri/libcurv2d), its underlying C 
 - Each value can be typed (click the number, then *Enter*), dragged up or down, stepped with the arrows or the mouse wheel. It never goes past its limits.
 - The pictograms show the circle and the wheel to scale; hovering their card makes the wheel roll.
 - A switch moves the wheel inside or outside the circle.
+- Responsive: on a phone the panel turns compact, under the drawing in portrait and on its left in landscape (down to 280 px of height, where the allowed ranges are no longer written). Values are adjusted by touch (arrows or drag); typing needs a keyboard.
 - The curve is drawn in blue ballpoint on a sheet of paper lying on a wooden table; before and after a drawing the pen rests beside the sheet (photographs, see `assets/images/CREDITS.md`; the pen is by RostroMofi, CC BY-SA 4.0).
 - Animated drawing with *Dessiner*, *Arrêter* / *Reprendre* and a live speed slider. The speed follows the length of the curve until you set it yourself. Shape settings are locked while the pen is moving.
 

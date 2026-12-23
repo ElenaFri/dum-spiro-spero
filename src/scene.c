@@ -14,9 +14,10 @@
 #define DSS_ASSET_DIR "assets"
 #endif
 
-#define EDGE_H 56          /* table edge and floor, at the bottom */
+#define EDGE_MAX 56        /* table edge and floor, at the bottom */
+#define EDGE_MIN 28
 #define LIP_H 3            /* lit rim of the tabletop */
-#define FACE_H 34          /* lip + front face; the floor shows below */
+#define CREDIT_H 18        /* line kept free for the credit */
 #define SHADOW_STEPS 9     /* softness of the sheet's shadow */
 #define A4_RATIO 1.41421356f
 #define FIT_MARGIN 0.90    /* share of the sheet's short side used */
@@ -29,7 +30,8 @@
 #define PEN_ANGLE 180.0    /* tip -> end in the picture; degrees, clockwise */
 #define PEN_WRITE_ANGLE -38.0
 #define PEN_ON_SHEET 0.48f /* length / long side of the sheet, as on A4 */
-#define PEN_STRIP 72       /* table kept free right of the sheet for the pen */
+#define PEN_STRIP_MAX 72   /* table kept free right of the sheet for the pen */
+#define PEN_STRIP_MIN 30
 #define PEN_REST_ANGLE -84.0 /* lying almost upright, tip towards the edge */
 
 #define INK_HALF_W 1.0f
@@ -92,11 +94,22 @@ void scene_release(Scene *scene)
     SDL_memset(scene, 0, sizeof(*scene));
 }
 
-SDL_Rect scene_paper_rect(SDL_Rect canvas)
+int scene_edge_height(SDL_Rect table)
+{
+    return SDL_clamp(table.h / 12, EDGE_MIN, EDGE_MAX);
+}
+
+static int pen_strip(SDL_Rect canvas)
+{
+    return SDL_clamp(canvas.w / 10, PEN_STRIP_MIN, PEN_STRIP_MAX);
+}
+
+SDL_Rect scene_paper_rect(SDL_Rect canvas, int reserved_below)
 {
     /* Leave some table around, and room for the pen on the right. */
-    float room_w = SDL_max(0.86f * (float)canvas.w - PEN_STRIP, 1.0f);
-    float room_h = 0.86f * (float)(canvas.h - EDGE_H);
+    int strip = pen_strip(canvas);
+    float room_w = SDL_max(0.90f * (float)canvas.w - (float)strip, 1.0f);
+    float room_h = 0.88f * (float)(canvas.h - reserved_below);
     float w;
     float h;
     SDL_Rect sheet;
@@ -110,8 +123,8 @@ SDL_Rect scene_paper_rect(SDL_Rect canvas)
     }
     sheet.w = SDL_max((int)w, 1);
     sheet.h = SDL_max((int)h, 1);
-    sheet.x = canvas.x + SDL_max(0, (canvas.w - PEN_STRIP - sheet.w) / 2);
-    sheet.y = canvas.y + (canvas.h - EDGE_H - sheet.h) / 2;
+    sheet.x = canvas.x + SDL_max(0, (canvas.w - strip - sheet.w) / 2);
+    sheet.y = canvas.y + (canvas.h - reserved_below - sheet.h) / 2;
     return sheet;
 }
 
@@ -256,13 +269,13 @@ static void draw_pen(const Scene *scene, SDL_Renderer *renderer,
 
 /* Before and after a drawing, the pen lies on the table beside the sheet. */
 static void draw_resting_pen(const Scene *scene, SDL_Renderer *renderer,
-                             SDL_Rect sheet)
+                             SDL_Rect sheet, int strip)
 {
     int long_side = SDL_max(sheet.w, sheet.h);
     double angle = PEN_REST_ANGLE * 3.14159265358979323846 / 180.0;
     float half = 0.5f * PEN_ON_SHEET * (float)long_side;
     SDL_FPoint tip = {
-        (float)(sheet.x + sheet.w + PEN_STRIP / 2) - half * (float)cos(angle),
+        (float)(sheet.x + sheet.w + strip / 2) - half * (float)cos(angle),
         (float)sheet.y + 0.55f * (float)sheet.h - half * (float)sin(angle)};
 
     draw_pen(scene, renderer, tip, long_side, PEN_REST_ANGLE,
@@ -307,12 +320,14 @@ static void fill(SDL_Renderer *renderer, SDL_Rect area, Uint8 r, Uint8 g,
 static void draw_table(const Scene *scene, SDL_Renderer *renderer,
                        SDL_Rect canvas)
 {
-    int top_h = canvas.h - EDGE_H;
+    int edge = scene_edge_height(canvas);
+    int face_h = edge * 3 / 5; /* lip + front face; the floor shows below */
+    int top_h = canvas.h - edge;
     SDL_Rect top = {canvas.x, canvas.y, canvas.w, top_h};
-    SDL_Rect face = {canvas.x, canvas.y + top_h, canvas.w, FACE_H};
+    SDL_Rect face = {canvas.x, canvas.y + top_h, canvas.w, face_h};
     SDL_Rect lip = {canvas.x, face.y, canvas.w, LIP_H};
-    SDL_Rect floor_area = {canvas.x, face.y + FACE_H, canvas.w,
-                           EDGE_H - FACE_H};
+    SDL_Rect floor_area = {canvas.x, face.y + face_h, canvas.w,
+                           edge - face_h};
 
     fill(renderer, floor_area, 26, 19, 15, 255);
     if (scene->wood == NULL) {
@@ -391,13 +406,17 @@ static void draw_trace(Scene *scene, SDL_Renderer *renderer, SDL_Rect sheet,
 /* Attribution required by the pen picture's licence. */
 static void draw_credit(SDL_Renderer *renderer, SDL_Rect canvas)
 {
-    static const char *const credit =
+    const char *credit =
         "Photo du stylo : RostroMofi, CC BY-SA 4.0 (retouch\u00e9e)";
     SDL_Color color = {150, 130, 112, 255};
     int w = 0;
     int h = 0;
 
     font_measure_small(credit, color, &w, &h);
+    if (w + 8 > canvas.w) { /* beside the panel on a small phone */
+        credit = "Stylo : RostroMofi, CC BY-SA 4.0 (retouch\u00e9e)";
+        font_measure_small(credit, color, &w, &h);
+    }
     font_draw_small(renderer, credit, color, canvas.x + canvas.w - w - 8,
                     canvas.y + canvas.h - h - 1);
 }
@@ -406,8 +425,9 @@ void scene_draw(Scene *scene, SDL_Renderer *renderer, SDL_Rect table,
                 SDL_Rect canvas, const Spiro *spiro)
 {
     SDL_Rect sheet;
+    int reserved;
 
-    if (table.w <= 0 || table.h <= EDGE_H) {
+    if (table.w <= 0 || table.h <= EDGE_MAX) {
         return;
     }
     if (!scene->loaded) {
@@ -418,7 +438,12 @@ void scene_draw(Scene *scene, SDL_Renderer *renderer, SDL_Rect table,
             load(renderer, DSS_ASSET_DIR "/images/pen_shadow.png");
         scene->loaded = 1;
     }
-    sheet = scene_paper_rect(canvas);
+    /* Keep clear of the table edge when the canvas reaches it, otherwise
+     * (panel underneath) just of the credit. */
+    reserved = canvas.y + canvas.h == table.y + table.h
+                   ? scene_edge_height(table)
+                   : CREDIT_H;
+    sheet = scene_paper_rect(canvas, reserved);
 
     SDL_RenderSetClipRect(renderer, &table);
     draw_table(scene, renderer, table);
@@ -428,7 +453,7 @@ void scene_draw(Scene *scene, SDL_Renderer *renderer, SDL_Rect table,
             draw_trace(scene, renderer, sheet, spiro);
         }
         if (!spiro->has_curve || spiro->t >= spiro->t_end) {
-            draw_resting_pen(scene, renderer, sheet);
+            draw_resting_pen(scene, renderer, sheet, pen_strip(canvas));
         }
         draw_credit(renderer, canvas);
     }

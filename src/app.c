@@ -125,6 +125,8 @@ void app_init(App *app, SDL_Window *window, SDL_Renderer *renderer)
     app->dial_d.label = "Position du stylo";
     app->dial_d.icon = UI_DIAL_ICON_PEN;
     app->dial_d.unit = "% du rayon";
+    app->dial_d.short_label = "Stylo";
+    app->dial_d.short_unit = "%";
     app->dial_d.min = 0;
     app->dial_d.max = PEN_MAX;
     app->dial_d.value = 67;
@@ -150,29 +152,98 @@ void app_init(App *app, SDL_Window *window, SDL_Renderer *renderer)
     app->last_frame_ticks = SDL_GetTicks();
 }
 
-void app_layout(App *app)
+/* The sidebar: everything stacked under the title. */
+static void layout_sidebar(App *app)
 {
     int inner_w = PANEL_W - 2 * PANEL_PAD;
+    int half = (inner_w - 10) / 2;
 
     app->dial_R.rect = (SDL_Rect){PANEL_PAD, RING_Y, inner_w, CARD_H};
     app->dial_r.rect = (SDL_Rect){PANEL_PAD, WHEEL_Y, inner_w, CARD_H};
     app->dial_d.rect = (SDL_Rect){PANEL_PAD, PEN_Y, inner_w, CARD_H};
+    app->button_mode.rect = (SDL_Rect){PANEL_PAD, MODE_Y, inner_w, MODE_H};
     app->slider_speed.rect = (SDL_Rect){PANEL_PAD, SPEED_Y, inner_w, SPEED_H};
+    app->button_draw.rect = (SDL_Rect){PANEL_PAD, BUTTONS_Y, half, BUTTON_H};
+    app->button_stop.rect =
+        (SDL_Rect){PANEL_PAD + half + 10, BUTTONS_Y, half, BUTTON_H};
+}
 
-    app->button_mode.rect.x = PANEL_PAD;
-    app->button_mode.rect.y = MODE_Y;
-    app->button_mode.rect.w = inner_w;
-    app->button_mode.rect.h = MODE_H;
+/* The compact panel, its content starting at (x, y). */
+static void layout_compact(App *app, int x, int y, int width, int tight)
+{
+    UiDial *dials[] = {&app->dial_R, &app->dial_r, &app->dial_d};
+    int pad = tight ? TIGHT_PAD : COMPACT_PAD;
+    int gap = tight ? TIGHT_GAP : COMPACT_GAP;
+    int card_h = tight ? TIGHT_CARD_H : COMPACT_CARD_H;
+    int button_h = tight ? TIGHT_BUTTON_H : COMPACT_BUTTON_H;
+    int inner_w = width - 2 * pad;
+    int dial_w = (inner_w - 2 * gap) / 3;
+    int half = (inner_w - gap) / 2;
 
-    app->button_draw.rect.x = PANEL_PAD;
-    app->button_draw.rect.y = BUTTONS_Y;
-    app->button_draw.rect.w = (inner_w - 10) / 2;
-    app->button_draw.rect.h = BUTTON_H;
+    x += pad;
+    y += pad;
+    for (int i = 0; i < 3; i++) {
+        dials[i]->rect =
+            (SDL_Rect){x + i * (dial_w + gap), y, dial_w, card_h};
+    }
+    y += card_h + gap;
+    app->button_mode.rect = (SDL_Rect){x, y, inner_w, COMPACT_MODE_H};
+    y += COMPACT_MODE_H + gap;
+    app->slider_speed.rect = (SDL_Rect){x, y, inner_w, COMPACT_SPEED_H};
+    y += COMPACT_SPEED_H + gap;
+    app->button_draw.rect = (SDL_Rect){x, y, half, button_h};
+    app->button_stop.rect = (SDL_Rect){x + half + gap, y, half, button_h};
+}
 
-    app->button_stop.rect.x = PANEL_PAD + (inner_w - 10) / 2 + 10;
-    app->button_stop.rect.y = BUTTONS_Y;
-    app->button_stop.rect.w = (inner_w - 10) / 2;
-    app->button_stop.rect.h = BUTTON_H;
+void app_layout(App *app, int w, int h)
+{
+    if (w >= WIDE_MIN_W && h >= WIDE_MIN_H) {
+        app->layout = APP_LAYOUT_WIDE;
+        app->panel = (SDL_Rect){0, 0, PANEL_W, h};
+        app->canvas = (SDL_Rect){PANEL_W, 0, w - PANEL_W, h};
+        layout_sidebar(app);
+    } else if (h > w) {
+        app->layout = APP_LAYOUT_BOTTOM;
+        app->panel = (SDL_Rect){0, h - COMPACT_H, w, COMPACT_H};
+        app->canvas = (SDL_Rect){0, 0, w, h - COMPACT_H};
+        layout_compact(app, 0, app->panel.y, w, 0);
+    } else {
+        int panel_w = SDL_clamp(w * 2 / 5, PANEL_W, 340);
+        int tight = h < COMPACT_H;
+        int content_h = tight ? TIGHT_H : COMPACT_H;
+
+        app->layout = APP_LAYOUT_SIDE;
+        app->panel = (SDL_Rect){0, 0, panel_w, h};
+        app->canvas = (SDL_Rect){panel_w, 0, w - panel_w, h};
+        layout_compact(app, 0, SDL_max(0, (h - content_h) / 2), panel_w,
+                       tight);
+    }
+    app->dial_R.compact = app->layout != APP_LAYOUT_WIDE;
+    app->dial_r.compact = app->dial_R.compact;
+    app->dial_d.compact = app->dial_R.compact;
+}
+
+/* The translucent panel and its soft shadow on the side facing the drawing. */
+static void draw_panel(const App *app)
+{
+    SDL_Rect panel = app->panel;
+
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(app->renderer, app->theme.panel.r,
+                           app->theme.panel.g, app->theme.panel.b,
+                           app->theme.panel.a);
+    SDL_RenderFillRect(app->renderer, &panel);
+    for (int i = 0; i < 8; i++) {
+        SDL_SetRenderDrawColor(app->renderer, 20, 10, 4, (Uint8)(80 - 10 * i));
+        if (app->layout == APP_LAYOUT_BOTTOM) {
+            SDL_RenderDrawLine(app->renderer, 0, panel.y - 1 - i, panel.w,
+                               panel.y - 1 - i);
+        } else {
+            SDL_RenderDrawLine(app->renderer, panel.w + i, 0, panel.w + i,
+                               panel.h);
+        }
+    }
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_NONE);
 }
 
 void app_sync_params(App *app)
@@ -260,8 +331,10 @@ void app_frame(void *arg)
     double dt;
     int w = 0;
     int h = 0;
-    SDL_Rect panel;
-    SDL_Rect canvas;
+
+    /* Before the events, so they meet the widgets where they are drawn. */
+    SDL_GetRendererOutputSize(app->renderer, &w, &h);
+    app_layout(app, w, h);
 
     while (SDL_PollEvent(&event)) {
         app_handle_event(app, &event);
@@ -281,37 +354,16 @@ void app_frame(void *arg)
     spiro_update(&app->spiro, dt);
     app_refresh(app); /* The trace may just have completed. */
 
-    SDL_GetRendererOutputSize(app->renderer, &w, &h);
-    panel.x = 0;
-    panel.y = 0;
-    panel.w = PANEL_W;
-    panel.h = h;
-    canvas.x = PANEL_W;
-    canvas.y = 0;
-    canvas.w = w - PANEL_W;
-    canvas.h = h;
-    app_layout(app);
-
     SDL_RenderClear(app->renderer);
 
     /* The table runs under the whole window, the sheet beside the panel. */
-    scene_draw(&app->scene, app->renderer, (SDL_Rect){0, 0, w, h}, canvas,
+    scene_draw(&app->scene, app->renderer, (SDL_Rect){0, 0, w, h}, app->canvas,
                &app->spiro);
-
-    /* Left panel, slightly see-through, casting a soft shadow to its right. */
-    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(app->renderer, app->theme.panel.r,
-                           app->theme.panel.g, app->theme.panel.b,
-                           app->theme.panel.a);
-    SDL_RenderFillRect(app->renderer, &panel);
-    for (int i = 0; i < 8; i++) {
-        SDL_SetRenderDrawColor(app->renderer, 20, 10, 4, (Uint8)(80 - 10 * i));
-        SDL_RenderDrawLine(app->renderer, PANEL_W + i, 0, PANEL_W + i, h);
+    draw_panel(app);
+    if (app->layout == APP_LAYOUT_WIDE) {
+        font_draw(app->renderer, "Spirographe", app->theme.title, PANEL_PAD,
+                  TITLE_Y);
     }
-    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_NONE);
-
-    font_draw(app->renderer, "Spirographe", app->theme.title, PANEL_PAD,
-              TITLE_Y);
     ui_dial_draw(app->renderer, &app->dial_R, &app->theme);
     ui_dial_draw(app->renderer, &app->dial_r, &app->theme);
     ui_dial_draw(app->renderer, &app->dial_d, &app->theme);

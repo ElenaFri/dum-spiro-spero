@@ -19,6 +19,8 @@ static void click(App *app, const SDL_Rect *rect)
     app_handle_event(app, &e);
 }
 
+static void press(App *app, SDL_Rect arrow);
+
 /* Drags the number of a dial by dy pixels (negative: up, increases). */
 static void drag(App *app, const UiDial *dial, int dy)
 {
@@ -56,7 +58,7 @@ static void test_layout_invariants(void)
     }
     CHECK(font_init(renderer) == 0);
     app_init(&app, window, renderer);
-    app_layout(&app);
+    app_layout(&app, 800, 600);
 
     /* Top to bottom: ring, wheel, pen, mode, speed, then the buttons. */
     CHECK(app.dial_R.rect.x == PANEL_PAD);
@@ -121,6 +123,115 @@ static void test_wood_shows_through_the_panel(void)
     dss_test_teardown(window, renderer);
 }
 
+/* Phones and tablets, both ways up, and a desktop window: everything stays on
+ * screen, nothing overlaps, and there is room left to draw. */
+static void test_layout_fits_every_screen(void)
+{
+    static const struct {
+        int w;
+        int h;
+        AppLayout layout;
+    } screens[] = {
+        {1280, 720, APP_LAYOUT_WIDE},  {768, 1024, APP_LAYOUT_WIDE},
+        {390, 740, APP_LAYOUT_BOTTOM}, {360, 560, APP_LAYOUT_BOTTOM},
+        {320, 568, APP_LAYOUT_BOTTOM}, {844, 390, APP_LAYOUT_SIDE},
+        {667, 320, APP_LAYOUT_SIDE},   {568, 320, APP_LAYOUT_SIDE},
+        {740, 280, APP_LAYOUT_SIDE}, /* sideways, under the browser bars */
+    };
+    App app;
+    SDL_Window *window = NULL;
+    SDL_Renderer *renderer = NULL;
+
+    if (dss_test_setup(&window, &renderer) != 0) {
+        dss_test_failures++;
+        return;
+    }
+    CHECK(font_init(renderer) == 0);
+    app_init(&app, window, renderer);
+
+    for (size_t i = 0; i < SDL_arraysize(screens); i++) {
+        int w = screens[i].w;
+        int h = screens[i].h;
+        SDL_Rect screen = {0, 0, w, h};
+        SDL_Rect widgets[7];
+        SDL_Rect both;
+        int wrong = 0;
+
+        app_layout(&app, w, h);
+        CHECK_F(app.layout == screens[i].layout, "%dx%d", w, h);
+        widgets[0] = app.dial_R.rect;
+        widgets[1] = app.dial_r.rect;
+        widgets[2] = app.dial_d.rect;
+        widgets[3] = app.button_mode.rect;
+        widgets[4] = app.slider_speed.rect;
+        widgets[5] = app.button_draw.rect;
+        widgets[6] = app.button_stop.rect;
+        for (int a = 0; a < 7; a++) {
+            SDL_Rect inside;
+
+            SDL_IntersectRect(&widgets[a], &app.panel, &inside);
+            wrong += !SDL_RectEquals(&inside, &widgets[a]); /* in the panel */
+            wrong += widgets[a].w < 90 || widgets[a].h < 36; /* big enough */
+            for (int b = a + 1; b < 7; b++) {
+                wrong += SDL_IntersectRect(&widgets[a], &widgets[b], &both);
+            }
+        }
+        wrong += SDL_IntersectRect(&app.panel, &app.canvas, &both);
+        SDL_IntersectRect(&app.panel, &screen, &both);
+        wrong += !SDL_RectEquals(&both, &app.panel); /* panel on screen */
+        wrong += app.canvas.w < 200 || app.canvas.h < 200;
+        CHECK_F(wrong == 0, "%dx%d: %d", w, h, wrong);
+    }
+
+    app_dispose(&app);
+    font_shutdown();
+    dss_test_teardown(window, renderer);
+}
+
+/* On a phone: the arrows work, and touching a number does not open a typing
+ * field that no keyboard would serve. */
+static void test_touch_on_a_phone(void)
+{
+    App app;
+    SDL_Window *window = NULL;
+    SDL_Renderer *renderer = NULL;
+    SDL_Event e;
+    SDL_Rect number;
+
+    if (dss_test_setup(&window, &renderer) != 0) {
+        dss_test_failures++;
+        return;
+    }
+    CHECK(font_init(renderer) == 0);
+    app_init(&app, window, renderer);
+    app_layout(&app, 390, 740);
+    CHECK(app.dial_R.compact == 1);
+
+    press(&app, ui_dial_up_rect(&app.dial_r));
+    CHECK_F(app.dial_r.value == 61, "r=%d", app.dial_r.value);
+    press(&app, ui_dial_down_rect(&app.dial_d));
+    CHECK_F(app.dial_d.value == 66, "d=%d", app.dial_d.value);
+
+    number = app.dial_R.rect;
+    number.y += number.h / 2 + 10;
+    number.h = 2;
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = SDL_MOUSEBUTTONDOWN;
+    e.button.button = SDL_BUTTON_LEFT;
+    e.button.which = SDL_TOUCH_MOUSEID;
+    e.button.x = number.x + number.w / 2;
+    e.button.y = number.y;
+    app_handle_event(&app, &e);
+    e.type = SDL_MOUSEBUTTONUP;
+    app_handle_event(&app, &e);
+    CHECK(app.dial_R.editing == 0);
+    CHECK(app.dial_R.value == 100);
+
+    app_dispose(&app);
+    font_shutdown();
+    dss_test_teardown(window, renderer);
+}
+
 static void test_draw_stop_workflow(void)
 {
     App app;
@@ -133,7 +244,7 @@ static void test_draw_stop_workflow(void)
     }
     CHECK(font_init(renderer) == 0);
     app_init(&app, window, renderer);
-    app_layout(&app);
+    app_layout(&app, 800, 600);
 
     /* Initially idle: no trace, the toggle button is disabled. */
     CHECK(app.spiro.running == 0);
@@ -246,7 +357,7 @@ static void test_wheel_fits_inside_ring(void)
     }
     CHECK(font_init(renderer) == 0);
     app_init(&app, window, renderer);
-    app_layout(&app);
+    app_layout(&app, 800, 600);
 
     /* The wheel stops just short of the ring. */
     drag(&app, &app.dial_r, -500);
@@ -289,7 +400,7 @@ static void test_wheel_inside_outside_modes(void)
     }
     CHECK(font_init(renderer) == 0);
     app_init(&app, window, renderer);
-    app_layout(&app);
+    app_layout(&app, 800, 600);
 
     /* Outside mode: the wheel may exceed the ring (no constraint). */
     click(&app, &app.button_mode.rect);
@@ -346,7 +457,7 @@ static void test_speed_slider_is_live(void)
     }
     CHECK(font_init(renderer) == 0);
     app_init(&app, window, renderer);
-    app_layout(&app);
+    app_layout(&app, 800, 600);
 
     CHECK_F(app.slider_speed.value == 3.0, "defaut=%f", app.slider_speed.value);
 
@@ -413,7 +524,7 @@ static void test_typing_a_value(void)
     }
     CHECK(font_init(renderer) == 0);
     app_init(&app, window, renderer);
-    app_layout(&app);
+    app_layout(&app, 800, 600);
 
     /* A click without movement opens the field; Enter validates. */
     drag(&app, &app.dial_R, 0);
@@ -491,7 +602,7 @@ static void test_ranges_for_every_pair(void)
     }
     CHECK(font_init(renderer) == 0);
     app_init(&app, window, renderer);
-    app_layout(&app);
+    app_layout(&app, 800, 600);
     SDL_memset(&idle, 0, sizeof(idle));
     idle.type = SDL_MOUSEMOTION;
 
@@ -553,7 +664,7 @@ static void test_typing_then_changing_the_other_size(void)
     }
     CHECK(font_init(renderer) == 0);
     app_init(&app, window, renderer);
-    app_layout(&app);
+    app_layout(&app, 800, 600);
 
     /* Wheel typed, then circle arrow: the circle must respect the new wheel. */
     drag(&app, &app.dial_r, 0);
@@ -586,7 +697,7 @@ static void test_settings_locked_while_drawing(void)
     }
     CHECK(font_init(renderer) == 0);
     app_init(&app, window, renderer);
-    app_layout(&app);
+    app_layout(&app, 800, 600);
 
     /* No frame needed: the lock applies as soon as the trace starts. */
     click(&app, &app.button_draw.rect);
@@ -615,6 +726,8 @@ int main(void)
 {
     test_layout_invariants();
     test_wood_shows_through_the_panel();
+    test_layout_fits_every_screen();
+    test_touch_on_a_phone();
     test_draw_stop_workflow();
     test_wheel_fits_inside_ring();
     test_wheel_inside_outside_modes();

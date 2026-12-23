@@ -27,11 +27,15 @@ typedef struct {
 
 void scene_release(Scene *scene);
 
-/* The sheet of paper for a canvas: A4 proportions, landscape or portrait
- * according to the room left above the table edge. */
-SDL_Rect scene_paper_rect(SDL_Rect canvas);
+/* Height of the table's edge and floor, at the bottom of `table`. */
+int scene_edge_height(SDL_Rect table);
 
-/* Draws the table over `table` and, in its free part `canvas` (same bottom),
+/* The sheet of paper for a canvas: A4 proportions, landscape or portrait
+ * according to the room left above the `reserved_below` pixels, with a strip
+ * free on its right for the pen. */
+SDL_Rect scene_paper_rect(SDL_Rect canvas, int reserved_below);
+
+/* Draws the table over `table` and, in its free part `canvas`,
  * the paper and the trace's ink. The pen writes while the trace is incomplete
  * (paused included); otherwise it lies beside the sheet. Needs font_init()
  * for the credit. */

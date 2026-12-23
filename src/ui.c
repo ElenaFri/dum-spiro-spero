@@ -33,6 +33,14 @@
 #define DIAL_ARROW_HALF_W 9.0f
 #define DIAL_ARROW_HALF_H 4.0f
 #define DIAL_PEN_WHEEL_R 36.0f
+/* Compact card: label, pictogram, number between its arrows, range. */
+#define COMPACT_ART_CY 38
+#define COMPACT_ART_R 17.0f
+#define COMPACT_NUMBER_Y 54
+#define COMPACT_NUMBER_H 86
+#define COMPACT_ARROW_H 26
+#define COMPACT_CAPTION_Y 139
+#define COMPACT_TEXT_MARGIN 6   /* label and range: kept off the borders */
 #define DIAL_GEAR_R 42.0f       /* largest radius drawn */
 #define DIAL_GEAR_SPAN 42.0f    /* outside: ring + 2 wheel radii (full orbit) */
 #define DIAL_CLICK_SLOP 3       /* px of movement that turn a click into a drag */
@@ -195,11 +203,17 @@ void ui_dial_set(UiDial *dial, int value)
     dial->value = value;
 }
 
-/* The number column, right of the pictogram. */
+/* Where the number and its arrows are: right of the pictogram, or across the
+ * card under it when compact. */
 static SDL_Rect dial_number_rect(const UiDial *dial)
 {
     SDL_Rect column = dial->rect;
 
+    if (dial->compact) {
+        column.y += COMPACT_NUMBER_Y;
+        column.h = COMPACT_NUMBER_H;
+        return column;
+    }
     column.x += DIAL_ART_W;
     column.w -= DIAL_ART_W;
     return column;
@@ -209,7 +223,7 @@ SDL_Rect ui_dial_up_rect(const UiDial *dial)
 {
     SDL_Rect up = dial_number_rect(dial);
 
-    up.h = DIAL_ARROW_H;
+    up.h = dial->compact ? COMPACT_ARROW_H : DIAL_ARROW_H;
     return up;
 }
 
@@ -217,8 +231,10 @@ SDL_Rect ui_dial_down_rect(const UiDial *dial)
 {
     SDL_Rect down = dial_number_rect(dial);
 
-    down.y += down.h - DIAL_ARROW_H;
-    down.h = DIAL_ARROW_H;
+    int arrow = dial->compact ? COMPACT_ARROW_H : DIAL_ARROW_H;
+
+    down.y += down.h - arrow;
+    down.h = arrow;
     return down;
 }
 
@@ -313,7 +329,8 @@ void ui_dial_event(UiDial *dial, const SDL_Event *event)
         }
         break;
     case SDL_MOUSEBUTTONUP:
-        if (dial->dragging && !dial->moved) {
+        if (dial->dragging && !dial->moved &&
+            event->button.which != SDL_TOUCH_MOUSEID) {
             dial->editing = 1; /* a plain click on the number */
             dial->typed[0] = '\0';
             SDL_StartTextInput();
@@ -354,8 +371,10 @@ static void dial_draw_gears(SDL_Renderer *renderer, const UiDial *dial,
                             const UiTheme *theme, float cx, float cy)
 {
     int inside = !dial->wheel_outside;
+    float room = dial->compact ? COMPACT_ART_R : DIAL_GEAR_R;
     float scale = ui_gear_scale(dial->ring_teeth, dial->wheel_teeth, !inside,
-                                DIAL_GEAR_R, DIAL_GEAR_SPAN, 2.0f);
+                                room, dial->compact ? room : DIAL_GEAR_SPAN,
+                                2.0f);
     float ring_r = scale * (float)dial->ring_teeth;
     float wheel_r = SDL_max(scale * (float)dial->wheel_teeth, GEAR_MIN_PX);
     float orbit = inside ? ring_r - wheel_r : ring_r + wheel_r;
@@ -406,9 +425,10 @@ static void dial_draw_gears(SDL_Renderer *renderer, const UiDial *dial,
 static void dial_draw_pen(SDL_Renderer *renderer, const UiDial *dial,
                           const UiTheme *theme, float cx, float cy)
 {
-    float pen_x = cx + DIAL_PEN_WHEEL_R * (float)dial->value / 100.0f;
+    float radius = dial->compact ? COMPACT_ART_R : DIAL_PEN_WHEEL_R;
+    float pen_x = cx + radius * (float)dial->value / 100.0f;
 
-    ui_draw_circle(renderer, cx, cy, DIAL_PEN_WHEEL_R, theme->text);
+    ui_draw_circle(renderer, cx, cy, radius, theme->text);
     ui_fill_circle(renderer, cx, cy, 2.0f, theme->dim);
     SDL_SetRenderDrawColor(renderer, theme->dim.r, theme->dim.g,
                            theme->dim.b, theme->dim.a);
@@ -433,8 +453,10 @@ static void dial_draw_arrow(SDL_Renderer *renderer, const SDL_Rect *area,
 void ui_dial_draw(SDL_Renderer *renderer, const UiDial *dial,
                   const UiTheme *theme)
 {
-    float art_cx = (float)dial->rect.x + (float)DIAL_ART_W / 2.0f;
-    float art_cy = (float)(dial->rect.y + DIAL_ART_CY);
+    int art_w = dial->compact ? dial->rect.w : DIAL_ART_W;
+    float art_cx = (float)dial->rect.x + (float)art_w / 2.0f;
+    float art_cy = (float)(dial->rect.y +
+                           (dial->compact ? COMPACT_ART_CY : DIAL_ART_CY));
     SDL_Rect column = dial_number_rect(dial);
     SDL_Rect up = ui_dial_up_rect(dial);
     SDL_Rect down = ui_dial_down_rect(dial);
@@ -465,17 +487,40 @@ void ui_dial_draw(SDL_Renderer *renderer, const UiDial *dial,
         dial_draw_gears(renderer, dial, &colors, art_cx, art_cy);
     }
 
-    font_measure(dial->label, colors.text, &w, &h);
-    font_draw(renderer, dial->label, colors.text,
-              dial->rect.x + (DIAL_ART_W - w) / 2,
-              dial->rect.y + DIAL_LABEL_Y);
+    if (dial->compact) {
+        const char *label = dial->label;
+
+        font_measure_small(label, colors.text, &w, &h);
+        if (w > dial->rect.w - COMPACT_TEXT_MARGIN &&
+            dial->short_label != NULL) {
+            label = dial->short_label;
+            font_measure_small(label, colors.text, &w, &h);
+        }
+        font_draw_small(renderer, label, colors.text,
+                        dial->rect.x + (art_w - w) / 2, dial->rect.y + 3);
+    } else {
+        font_measure(dial->label, colors.text, &w, &h);
+        font_draw(renderer, dial->label, colors.text,
+                  dial->rect.x + (art_w - w) / 2,
+                  dial->rect.y + DIAL_LABEL_Y);
+    }
 
     snprintf(caption, sizeof(caption), "%d \u00e0 %d %s", dial->min, dial->max,
              dial->unit != NULL ? dial->unit : "");
     font_measure_small(caption, theme->dim, &w, &h);
-    font_draw_small(renderer, caption, theme->dim,
-                    dial->rect.x + (DIAL_ART_W - w) / 2,
-                    dial->rect.y + DIAL_CAPTION_Y);
+    if (dial->compact && w > dial->rect.w - COMPACT_TEXT_MARGIN &&
+        dial->short_unit != NULL) {
+        snprintf(caption, sizeof(caption), "%d \u00e0 %d %s", dial->min,
+                 dial->max, dial->short_unit);
+        font_measure_small(caption, theme->dim, &w, &h);
+    }
+    /* A card cut short for a low screen has no room for the range. */
+    if (!dial->compact || dial->rect.h > COMPACT_NUMBER_Y + COMPACT_NUMBER_H) {
+        font_draw_small(renderer, caption, theme->dim,
+                        dial->rect.x + (art_w - w) / 2,
+                        dial->rect.y + (dial->compact ? COMPACT_CAPTION_Y
+                                                      : DIAL_CAPTION_Y));
+    }
 
     /* While typing: the digits so far, or the current value faded until the
      * first one; underlined either way. */

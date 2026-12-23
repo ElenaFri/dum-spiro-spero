@@ -59,8 +59,8 @@ int main(int argc, char *argv[])
         SDL_Quit();
         return EXIT_FAILURE;
     }
-    /* The left panel needs 600 px of height. */
-    SDL_SetWindowMinimumSize(app.window, 720, 600);
+    /* Below 720x600 the panel turns compact; it fits from this size up. */
+    SDL_SetWindowMinimumSize(app.window, 360, 520);
 
     app.renderer = SDL_CreateRenderer(app.window, -1, 0);
     if (app.renderer == NULL) {
