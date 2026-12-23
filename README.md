@@ -15,11 +15,6 @@ The application is designed to support:
 - Adjustable geometric parameters.
 - Real-time 2D rendering using SDL2.
 
-Current interface: a left panel with the spirograph parameters (`R`, `r`, `d`)
-and the *Dessiner* / *Arrêter* buttons; the curve unrolls progressively in the
-canvas. The bundled UI font (Open Sans) lives in `assets/fonts/` under its
-SIL OFL 1.1 license.
-
 ## Technology
 
 - **C17** (application and graphical interface)
@@ -90,8 +85,22 @@ python3 -m http.server -d build-wasm 8000
 
 ## Tests
 
-The application registers a smoke test with CTest: it runs headlessly with SDL's dummy video driver and exits by itself after a short delay (`DSS_AUTOQUIT_MS`).
+The test suite (native only) runs headlessly with SDL's dummy video driver:
+
+- Unit tests per module - `test_sprio` (state machine, closing period, degenerate cases), `test_ui` (slider mapping and drags, button activation), `test_font` (measure/cache/draw);
+- Integration tests - `test_app` drives the application with synthetic SDL events (layout invariants, Dessiner/Arr\u00eater workflow, parameter sync, quit paths);
+- Smoke test - the real executable, which exits by itself after a short delay (`DSS_AUTOQUIT_MS`).
 
 ```sh
 ctest --test-dir build-native --output-on-failure
+```
+
+Coverage is measured over `src/` only (gcovr, `--filter src`); the project
+targets 90% line coverage. To measure it locally:
+
+```sh
+ctest --test-dir build-cov
+lcov --capture --directory build-cov -o cov.info --quiet
+lcov -e cov.info '*/src/*' -o src.info --quiet
+lcov --summary src.info
 ```

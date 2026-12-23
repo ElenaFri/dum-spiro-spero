@@ -44,25 +44,33 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 # ---- Application -------------------------------------------------------------
-add_executable(dum-spiro-spero
-    src/main.c
+# Core: all application logic, unit-tested. The executable (main.c) is a thin
+# platform shell.
+add_library(dss_core STATIC
+    src/app.c
     src/font.c
-    src/ui.c
-    src/spiro.c)
+    src/spiro.c
+    src/ui.c)
 
 # Bundle the UI assets (font) into the build directory: the WASM build packs
 # them into the virtual filesystem, the native app loads them from disk.
 file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/assets DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 
-target_link_libraries(dum-spiro-spero PRIVATE curv2d::curv2d)
+target_link_libraries(dss_core PUBLIC curv2d::curv2d)
+target_compile_options(dss_core PRIVATE ${DSS_WARNING_FLAGS})
+
+add_executable(dum-spiro-spero src/main.c)
+target_link_libraries(dum-spiro-spero PRIVATE dss_core)
 target_compile_options(dum-spiro-spero PRIVATE ${DSS_WARNING_FLAGS})
 
 if(DSS_ENABLE_COVERAGE)
     if(NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         message(FATAL_ERROR "DSS_ENABLE_COVERAGE requires GCC or Clang")
     endif()
-    target_compile_options(dum-spiro-spero PRIVATE --coverage -g -O0)
-    target_link_options(dum-spiro-spero PRIVATE --coverage)
+    # PUBLIC: the instrumented core propagates --coverage to every consumer
+    # (executable + tests); gcovr filters the report down to src/.
+    target_compile_options(dss_core PUBLIC --coverage -g -O0)
+    target_link_options(dss_core PUBLIC --coverage)
 endif()
 
 if(EMSCRIPTEN)
@@ -70,8 +78,10 @@ if(EMSCRIPTEN)
     # (-sUSE_SDL=2 / -sUSE_SDL_TTF=2): they are downloaded and compiled to
     # WebAssembly automatically on first build. The bundled font is packed
     # into the virtual filesystem via --preload-file.
-    target_compile_options(dum-spiro-spero PRIVATE -sUSE_SDL=2 -sUSE_SDL_TTF=2)
-    target_compile_definitions(dum-spiro-spero PRIVATE
+    # PUBLIC: the port flags must also reach main.c at compile time
+    # (emcc exposes the port headers through -sUSE_SDL=2/-sUSE_SDL_TTF=2).
+    target_compile_options(dss_core PUBLIC -sUSE_SDL=2 -sUSE_SDL_TTF=2)
+    target_compile_definitions(dss_core PRIVATE
         DSS_FONT_PATH="assets/fonts/OpenSans-Regular.ttf")
     target_link_options(dum-spiro-spero PRIVATE
         -sUSE_SDL=2
@@ -93,38 +103,36 @@ else()
     # openSUSE), pkg-config otherwise (Debian/Ubuntu libsdl2*-dev).
     find_package(SDL2 CONFIG QUIET)
     if(SDL2_FOUND)
-        target_link_libraries(dum-spiro-spero PRIVATE SDL2::SDL2)
+        target_link_libraries(dss_core PUBLIC SDL2::SDL2)
     else()
         find_package(PkgConfig REQUIRED)
         pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
-        target_link_libraries(dum-spiro-spero PRIVATE PkgConfig::SDL2)
+        target_link_libraries(dss_core PUBLIC PkgConfig::SDL2)
     endif()
 
     find_package(SDL2_ttf CONFIG QUIET)
     if(SDL2_ttf_FOUND)
-        target_link_libraries(dum-spiro-spero PRIVATE SDL2_ttf::SDL2_ttf)
+        target_link_libraries(dss_core PUBLIC SDL2_ttf::SDL2_ttf)
     else()
         if(NOT PkgConfig_FOUND)
             find_package(PkgConfig REQUIRED)
         endif()
         pkg_check_modules(SDL2_ttf REQUIRED IMPORTED_TARGET SDL2_ttf)
-        target_link_libraries(dum-spiro-spero PRIVATE PkgConfig::SDL2_ttf)
+        target_link_libraries(dss_core PUBLIC PkgConfig::SDL2_ttf)
     endif()
 
     # The font is loaded from the build tree (works from any CWD).
-    target_compile_definitions(dum-spiro-spero PRIVATE
+    target_compile_definitions(dss_core PRIVATE
         DSS_FONT_PATH="${CMAKE_CURRENT_BINARY_DIR}/assets/fonts/OpenSans-Regular.ttf")
 endif()
 
 # ---- Tests (native only) ------------------------------------------------------
-# The smoke test runs the application headlessly with SDL's dummy video driver
-# and makes it exit by itself via DSS_AUTOQUIT_MS.
+# The smoke test runs the real application headlessly (SDL dummy video
+# driver, auto-quit); the unit tests drive the core modules and the App with
+# synthetic SDL events.
 if(NOT EMSCRIPTEN)
     include(CTest)
     if(BUILD_TESTING)
-        add_test(NAME app_smoke_quit COMMAND dum-spiro-spero)
-        set_tests_properties(app_smoke_quit PROPERTIES
-            ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;DSS_AUTOQUIT_MS=500"
-            TIMEOUT 30)
+        add_subdirectory(tests)
     endif()
 endif()

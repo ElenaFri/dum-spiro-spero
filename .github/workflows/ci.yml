@@ -136,9 +136,9 @@ jobs:
       - name: Coverage report & badge
         run: |
           cd dum-spiro-spero
-          gcovr --root . build-cov --xml-pretty -o coverage.xml
-          gcovr --root . build-cov --html-details -o coverage.html
-          pct=$(gcovr --root . build-cov --print-summary | grep -oP 'lines:\s*\K[0-9]+(\.[0-9]+)?')
+          gcovr --root . build-cov --filter src --xml-pretty -o coverage.xml
+          gcovr --root . build-cov --filter src --html-details -o coverage.html
+          pct=$(gcovr --root . build-cov --filter src --print-summary | grep -oP 'lines:\s*\K[0-9]+(\.[0-9]+)?')
           echo "line coverage: ${pct}%"
           python3 tools/gen_coverage_badge.py "${pct}" coverage-badge.svg
       - name: Upload coverage artifact

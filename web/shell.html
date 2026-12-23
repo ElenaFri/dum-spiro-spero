@@ -25,6 +25,12 @@
 </head>
 <body>
   <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
+  <!-- Integration glue: newer Emscripten runtimes no longer auto-detect the
+       canvas by element id; a custom shell must hand it to the WASM loader
+       explicitly. This is toolchain configuration, not application code. -->
+  <script>
+    var Module = { canvas: document.getElementById("canvas") };
+  </script>
   {{{ SCRIPT }}}
 </body>
 </html>
