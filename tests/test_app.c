@@ -7,6 +7,8 @@
 #include "../src/app.h"
 #include "../src/font.h"
 
+#define TWO_PI_LOCAL 6.28318530717958647692
+
 static void click(App *app, const SDL_Rect *rect)
 {
     SDL_Event e;
@@ -255,12 +257,58 @@ static void test_wheel_inside_outside_modes(void)
     dss_test_teardown(window, renderer);
 }
 
+static void test_speed_slider_is_live(void)
+{
+    App app;
+    SDL_Window *window = NULL;
+    SDL_Renderer *renderer = NULL;
+    SDL_Event e;
+
+    if (dss_test_setup(&window, &renderer) != 0) {
+        dss_test_failures++;
+        return;
+    }
+    CHECK(font_init(renderer) == 0);
+    app_init(&app, window, renderer);
+    app_layout(&app);
+
+    CHECK_F(app.slider_speed.value == 3.0, "defaut=%f", app.slider_speed.value);
+
+    /* Dessiner starts the trace at its adaptive speed, mirrored into the
+     * slider (default 6*pi / 10s). */
+    click(&app, &app.button_draw.rect);
+    CHECK(app.spiro.running == 1);
+    CHECK_F(fabs(app.spiro.speed - 3.0 * TWO_PI_LOCAL / 10.0) < 1e-9,
+            "speed=%f", app.spiro.speed);
+    CHECK_F(app.slider_speed.value == app.spiro.speed,
+            "slider=%f speed=%f", app.slider_speed.value, app.spiro.speed);
+
+    /* Moving the speed slider applies immediately to the running trace. */
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = SDL_MOUSEBUTTONDOWN;
+    e.button.button = SDL_BUTTON_LEFT;
+    e.button.x = app.slider_speed.rect.x + app.slider_speed.rect.w - 1;
+    e.button.y = app.slider_speed.rect.y + app.slider_speed.rect.h - 10;
+    app_handle_event(&app, &e);
+    CHECK_F(app.slider_speed.value == 30.0, "slider=%f", app.slider_speed.value);
+    CHECK_F(app.spiro.speed == 30.0, "speed=%f", app.spiro.speed);
+
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = SDL_MOUSEBUTTONUP;
+    app_handle_event(&app, &e);
+
+    app_dispose(&app);
+    font_shutdown();
+    dss_test_teardown(window, renderer);
+}
+
 int main(void)
 {
     test_layout_invariants();
     test_draw_stop_workflow();
     test_wheel_fits_inside_ring();
     test_wheel_inside_outside_modes();
+    test_speed_slider_is_live();
     test_quit_paths();
     return dss_test_result("test_app");
 }

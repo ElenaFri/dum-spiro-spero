@@ -48,6 +48,13 @@ void app_init(App *app, SDL_Window *window, SDL_Renderer *renderer)
     app->slider_d.value = 60.0;
     app->slider_d.step = 1.0;
 
+    app->slider_speed.label = "Vitesse";
+    app->slider_speed.min = 0.5;
+    app->slider_speed.max = 30.0;
+    app->slider_speed.value = 3.0;
+    app->slider_speed.step = 0.5;
+    app->slider_speed.decimals = 1;
+
     app->button_mode.label = "Roule \u00e0 l'int\u00e9rieur";
     app->button_mode.enabled = 1;
     app->wheel_outside = 0;
@@ -83,6 +90,12 @@ void app_layout(App *app)
     app->slider_d.rect.y = y;
     app->slider_d.rect.w = inner_w;
     app->slider_d.rect.h = SLIDER_H;
+    y += SLIDER_H + SLIDER_GAP;
+
+    app->slider_speed.rect.x = PANEL_PAD;
+    app->slider_speed.rect.y = y;
+    app->slider_speed.rect.w = inner_w;
+    app->slider_speed.rect.h = SLIDER_H;
 
     app->button_mode.rect.x = PANEL_PAD;
     app->button_mode.rect.y = MODE_Y;
@@ -148,7 +161,11 @@ void app_handle_event(App *app, const SDL_Event *event)
     ui_slider_event(&app->slider_R, event);
     ui_slider_event(&app->slider_r, event);
     ui_slider_event(&app->slider_d, event);
+    ui_slider_event(&app->slider_speed, event);
     app_constrain_sliders(app);
+
+    /* Speed is live: the slider writes straight into the running trace. */
+    app->spiro.speed = app->slider_speed.value;
 
     if (ui_button_event(&app->button_mode, event)) {
         /* Toggle the wheel placement; re-clamp when coming back inside. */
@@ -159,6 +176,9 @@ void app_handle_event(App *app, const SDL_Event *event)
     if (ui_button_event(&app->button_draw, event)) {
         app_sync_params(app);
         spiro_start(&app->spiro);
+        /* Each new trace starts at its adaptive speed; mirror it into the
+         * slider so the handle always shows the truth. */
+        app->slider_speed.value = app->spiro.speed;
     }
     if (ui_button_event(&app->button_stop, event)) {
         /* Toggle: freeze while drawing, resume while paused. */
@@ -251,6 +271,7 @@ void app_frame(void *arg)
     ui_slider_draw(app->renderer, &app->slider_R, &app->theme);
     ui_slider_draw(app->renderer, &app->slider_r, &app->theme);
     ui_slider_draw(app->renderer, &app->slider_d, &app->theme);
+    ui_slider_draw(app->renderer, &app->slider_speed, &app->theme);
     ui_button_draw(app->renderer, &app->button_mode, &app->theme);
     ui_button_draw(app->renderer, &app->button_draw, &app->theme);
     ui_button_draw(app->renderer, &app->button_stop, &app->theme);

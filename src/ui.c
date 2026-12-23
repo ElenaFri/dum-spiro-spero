@@ -177,7 +177,7 @@ void ui_slider_draw(SDL_Renderer *renderer, const UiSlider *slider,
     /* Label on the left, current value on the right. */
     font_draw(renderer, slider->label, theme->text,
               slider->rect.x, slider->rect.y);
-    snprintf(value, sizeof(value), "%.0f", slider->value);
+    snprintf(value, sizeof(value), "%.*f", slider->decimals, slider->value);
     {
         int value_w = 0;
         int value_h = 0;

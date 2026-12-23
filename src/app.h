@@ -19,7 +19,7 @@
 #define SLIDER_FIRST_Y 64
 #define SLIDER_H 64
 #define SLIDER_GAP 12
-#define MODE_Y (SLIDER_FIRST_Y + 3 * (SLIDER_H + SLIDER_GAP))
+#define MODE_Y (SLIDER_FIRST_Y + 4 * (SLIDER_H + SLIDER_GAP))
 #define BUTTONS_Y (MODE_Y + BUTTON_H + SLIDER_GAP)
 #define BUTTON_H 36
 
@@ -33,6 +33,7 @@ typedef struct App {
     UiSlider slider_R;
     UiSlider slider_r;
     UiSlider slider_d;
+    UiSlider slider_speed; /* Trace speed, adjustable on the fly. */
     UiButton button_mode;  /* Roule \u00e0 l'int\u00e9rieur / ext\u00e9rieur. */
     UiButton button_draw;
     UiButton button_stop;
