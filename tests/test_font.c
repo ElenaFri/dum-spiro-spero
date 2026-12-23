@@ -1,6 +1,6 @@
 /*
- * Font module tests: init/measure/draw/line-skip and the texture cache
- * (a second measure of the same string takes the cache path).
+ * Font module tests: init/measure/draw and the texture cache (hits, distinct
+ * colors, reused buffers).
  */
 #include "test_util.h"
 #include "../src/font.h"
@@ -28,6 +28,22 @@ static void test_measure_and_cache(void)
     CHECK(h1 == h2);
 }
 
+/* The cache must follow the CONTENT of a string, not its address: numeric
+ * values are formatted into a reused buffer. */
+static void test_reused_buffer_is_not_stale(void)
+{
+    SDL_Color white = {255, 255, 255, 255};
+    char buffer[16];
+    int narrow = 0;
+    int wide = 0;
+
+    SDL_strlcpy(buffer, "1", sizeof(buffer));
+    font_measure(buffer, white, &narrow, NULL);
+    SDL_strlcpy(buffer, "1000", sizeof(buffer));
+    font_measure(buffer, white, &wide, NULL);
+    CHECK_F(wide > narrow, "narrow=%d wide=%d", narrow, wide);
+}
+
 static void test_draw(void)
 {
     SDL_Color white = {255, 255, 255, 255};
@@ -45,9 +61,10 @@ int main(void)
     }
 
     CHECK(font_init(renderer) == 0);
-    CHECK(font_line_skip() > 0);
+
 
     test_measure_and_cache();
+    test_reused_buffer_is_not_stale();
 
     /* Actual drawing on a real (software) renderer. */
     {

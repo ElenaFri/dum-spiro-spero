@@ -2,105 +2,107 @@
 
 [![coverage](https://elenafri.github.io/dum-spiro-spero/coverage-badge.svg)](https://github.com/ElenaFri/dum-spiro-spero/actions/workflows/ci.yml)
 
-This is a graphical application for exploring and visualizing mathematical curves and geometric patterns.
+This is a graphical application for drawing spirograph patterns: a wheel rolls inside or outside a fixed circle while a pen, held in the wheel, traces the curve.
 
-Powered by [libcurv2d](https://github.com/ElenaFri/libcurv2d), its underlying C library, the application aims to bring parametric geometry to the browser through WebAssembly.
+Powered by [libcurv2d](https://github.com/ElenaFri/libcurv2d), its underlying C library, it runs natively and in the browser through WebAssembly. The interface is in French.
 
 ## Features
 
-The application is designed to support:
-
-- Interactive generation and visualization of parametric curves.
-- Spirograph patterns, including hypotrochoids and epitrochoids.
-- Adjustable geometric parameters.
-- Real-time 2D rendering using SDL2.
+- Hypotrochoids (wheel inside, *Roule à l'intérieur*) and epitrochoids (wheel outside, *Roule à l'extérieur*).
+- Fixed circle (*Grand cercle*, 20–200 teeth) and wheel (*Roue*, 5–100 teeth), in whole teeth as on a real spirograph: every curve closes exactly.
+- Pen position (*Position du stylo*), 0–99 % of the wheel's radius: the pen is always inside the wheel.
+- A wheel rolling inside is always smaller than the circle. Each card shows the range currently allowed.
+- Each value can be typed (click the number, then *Enter*), dragged up or down, stepped with the arrows or the mouse wheel. It never goes past its limits.
+- The pictograms show the circle and the wheel to scale; hovering their card makes the wheel roll.
+- A switch moves the wheel inside or outside the circle.
+- Animated drawing with *Dessiner*, *Arrêter* / *Reprendre* and a live speed slider. The speed follows the length of the curve until you set it yourself. Shape settings are locked while the pen is moving.
 
 ## Technology
 
 - **C17** (application and graphical interface)
 - **libcurv2d** (parametric curve generation and evaluation)
-- **SDL2** (window management, input handling and 2D rendering)
+- **SDL2** and **SDL2_ttf** (window, input, 2D rendering and text)
 - **Emscripten / WebAssembly** (browser deployment)
 
-The application targets both native desktop environments and web browsers, using a shared C codebase.
+The bundled font, Open Sans (`assets/fonts/`), is distributed under the SIL Open Font License 1.1.
 
 ## Building
 
-The application uses CMake (>= 3.16) with a C17 compiler. The mathematical engine `libcurv2d` is expected as a sibling checkout (it is referenced in place, never copied); override its location with `-DDSS_CURV2D_SOURCE_DIR=/path/to/libcurv2d`.
+The application uses CMake (>= 3.16; >= 3.20 for the `ctest --test-dir` commands below) with a C17 compiler. `libcurv2d` is expected as a sibling checkout (it is referenced in place, never copied); override its location with `-DDSS_CURV2D_SOURCE_DIR=/path/to/libcurv2d`.
 
 ### Native build (Linux)
 
-Requires the SDL2 development files (headers, `libSDL2.so`, CMake config).
+Requires the SDL2 and SDL2_ttf development files:
 
-* On openSUSE Tumbleweed the SDL2 development files are provided by `sdl2-compat-devel`:
+```sh
+sudo zypper install sdl2-compat-devel SDL2_ttf-devel   # openSUSE Tumbleweed
+sudo apt-get install libsdl2-dev libsdl2-ttf-dev       # Debian / Ubuntu
+```
 
-  ```sh
-  sudo zypper install sdl2-compat-devel
-  ```
+Then:
 
-  Then:
+```sh
+cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release
+cmake --build build-native
+./build-native/dum-spiro-spero
+```
 
-  ```sh
-  cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release
-  cmake --build build-native
-  ./build-native/dum-spiro-spero
-  ```
+The window closes on its close button or the `Escape` key. Set `DSS_AUTOQUIT_MS` (milliseconds) to make the application exit by itself.
 
-* If you cannot install system packages, a local prefix is sufficient. The gitignored `extern/` directory currently holds an extracted `sdl2-compat-devel` RPM (matching the SDL2 2.32.76 runtime already installed on this machine). To rebuild it:
+#### Without root (openSUSE)
 
-  ```sh
-  mkdir -p extern/sdl2-native/usr
-  cd extern/sdl2-native
-  curl -LO https://download.opensuse.org/tumbleweed/repo/oss/x86_64/sdl2-compat-devel-<version>.x86_64.rpm
-  rpm2cpio sdl2-compat-devel-*.rpm | cpio -idm
-  # Link against the system SDL2 runtime (adjust the versioned name to match):
-  ln -sfn /usr/lib64/libSDL2-2.0.so.0 usr/lib64/libSDL2-2.0.so.0.3200.76
-  ```
+The development packages can be unpacked into the gitignored `extern/` directory and linked against the SDL2 runtime libraries already installed. The package versions below are examples: use the current ones, matching your runtime libraries.
 
-  Then configure with the prefix:
-
-  ```sh
-  cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_PREFIX_PATH="$PWD/extern/sdl2-native/usr"
-  cmake --build build-native
-  ./build-native/dum-spiro-spero
-  ```
-
-The window closes on the window-manager close button or the `Escape` key. For smoke tests, set `DSS_AUTOQUIT_MS` (milliseconds) to make the application exit by itself.
+```sh
+mkdir -p extern/sdl2-native
+cd extern/sdl2-native
+repo=https://download.opensuse.org/tumbleweed/repo/oss/x86_64
+curl -fLO $repo/sdl2-compat-devel-2.32.76-1.1.x86_64.rpm
+curl -fLO $repo/SDL2_ttf-devel-2.24.0-4.6.x86_64.rpm
+for rpm in *.rpm; do rpm2cpio "$rpm" | cpio -idm; done
+ln -sfn /usr/lib64/libSDL2-2.0.so.0 usr/lib64/libSDL2-2.0.so.0
+ln -sfn /usr/lib64/libSDL2-2.0.so.0 usr/lib64/libSDL2-2.0.so.0.3200.76
+ln -sfn /usr/lib64/libSDL2_ttf-2.0.so.0 usr/lib64/libSDL2_ttf-2.0.so.0.2400.0
+# The SDL2_ttf CMake config hardcodes /usr: point it at the local prefix.
+sed -i -E 's#^set\((exec_prefix|bindir|includedir|libdir) "/usr#set(\1 "${prefix}#' \
+    usr/lib64/cmake/SDL2_ttf/sdl2_ttf-config.cmake
+cd ../..
+cmake -S . -B build-native -DCMAKE_PREFIX_PATH="$PWD/extern/sdl2-native/usr"
+cmake --build build-native
+```
 
 ### WebAssembly build (Emscripten)
 
-Requires the Emscripten SDK (`emcmake` on `PATH`). SDL2 is provided by the Emscripten ports system (`-sUSE_SDL=2`); it is downloaded and compiled automatically on first build:
+Requires the Emscripten SDK (`emcmake` on `PATH`; CI uses 7.0.5). SDL2 and SDL2_ttf come from the Emscripten ports, downloaded and compiled on first build:
 
 ```sh
 emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release
 cmake --build build-wasm
-```
-
-This produces `build-wasm/dum-spiro-spero.html` (plus `.js`/`.wasm`), served by the minimal shell in `web/shell.html`. Serve it over HTTP, e.g.:
-
-```sh
 python3 -m http.server -d build-wasm 8000
 ```
+
+Then open <http://localhost:8000/dum-spiro-spero.html>. The build produces the `.html`, `.js`, `.wasm` and `.data` (font) files, plus the favicon.
 
 ## Tests
 
 The test suite (native only) runs headlessly with SDL's dummy video driver:
 
-- Unit tests per module - `test_sprio` (state machine, closing period, degenerate cases), `test_ui` (slider mapping and drags, button activation), `test_font` (measure/cache/draw);
-- Integration tests - `test_app` drives the application with synthetic SDL events (layout invariants, Dessiner/Arr\u00eater workflow, parameter sync, quit paths);
-- Smoke test - the real executable, which exits by itself after a short delay (`DSS_AUTOQUIT_MS`).
+- unit tests per module: `test_spiro` (trace, closing period, sampled points), `test_ui` (dials, slider, buttons), `test_font` (text cache);
+- integration tests: `test_app` drives the application with synthetic SDL events (layout, limits, drawing workflow, speed, locking, quit paths);
+- smoke test: the real executable, which exits by itself.
 
 ```sh
 ctest --test-dir build-native --output-on-failure
 ```
 
-Coverage is measured over `src/` only (gcovr, `--filter src`); the project
-targets 90% line coverage. To measure it locally:
+The project targets 90% line coverage of `src/`. CI measures it with gcovr; locally, with lcov:
 
 ```sh
+# add -DCMAKE_PREFIX_PATH=... if you use the local prefix
+cmake -S . -B build-cov -DCMAKE_BUILD_TYPE=Debug -DDSS_ENABLE_COVERAGE=ON
+cmake --build build-cov
 ctest --test-dir build-cov
 lcov --capture --directory build-cov -o cov.info --quiet
-lcov -e cov.info '*/src/*' -o src.info --quiet
+lcov -e cov.info '*/dum-spiro-spero/src/*' -o src.info --quiet
 lcov --summary src.info
 ```

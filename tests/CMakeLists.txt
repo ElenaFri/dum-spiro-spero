@@ -5,7 +5,7 @@
 # the dss_core library.
 
 set(DSS_TESTS
-    test_sprio
+    test_spiro
     test_ui
     test_font
     test_app)

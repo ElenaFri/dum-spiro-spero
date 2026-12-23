@@ -1,5 +1,5 @@
 /*
- * Dum Spiro Spero — sober UI widgets (buttons, sliders) on SDL2.
+ * Dum Spiro Spero — sober UI widgets (buttons, dials, sliders) on SDL2.
  * See ui.h for the contract.
  */
 #include <math.h>
@@ -12,25 +12,30 @@
 
 #define UI_TWO_PI 6.28318530717958647692
 
-#define BUTTON_H     36
 #define SLIDER_TRACK_H 10
 #define SLIDER_HANDLE_W 10
 #define SLIDER_HANDLE_H 20
 
-/* Icon geometry (mode button): a large diagram on top of the label. The
- * wheel rolls along the ring — tangentially correct — and the animation
- * plays only while the (enabled) button is hovered. */
-#define ICON_AREA_H 100
-#define ICON_RING_R 30.0f
-#define ICON_WHEEL_R 10.0f
 #define ICON_SEGMENTS 48
-#define ICON_ORBIT_MS 4000
-#define ICON_REST_ANGLE 1.57079632679f /* resting pose: wheel at the bottom */
+#define ICON_ORBIT_MS 4000 /* one turn of the rolling wheel around the circle */
 
-/* Pen diagram geometry (slider icon): wheel + arm + pen dot. */
-#define PEN_DIAGRAM_H 44
-#define PEN_WHEEL_R 14.0f
-#define PEN_ARM_MAX 250.0f
+#define SWITCH_W 46
+#define SWITCH_H 24
+#define SWITCH_MARGIN 12
+
+/* Dial card: pictogram and label on the left, number column on the right. */
+#define DIAL_ART_W 164        /* width of the pictogram + label column */
+#define DIAL_ART_CY 46        /* pictogram centre, from the card's top */
+#define DIAL_LABEL_Y 90       /* label top, from the card's top */
+#define DIAL_CAPTION_Y 109     /* range and unit, from the card's top */
+#define DIAL_ARROW_H 22       /* height of each arrow hit area */
+#define DIAL_ARROW_HALF_W 9.0f
+#define DIAL_ARROW_HALF_H 4.0f
+#define DIAL_PEN_WHEEL_R 36.0f
+#define DIAL_GEAR_R 42.0f       /* largest radius drawn */
+#define DIAL_GEAR_SPAN 42.0f    /* outside: ring + 2 wheel radii (full orbit) */
+#define DIAL_CLICK_SLOP 3       /* px of movement that turn a click into a drag */
+#define GEAR_MIN_PX 2.0f        /* keeps the tiniest wheels visible */
 
 void ui_theme_default(UiTheme *t)
 {
@@ -89,56 +94,59 @@ static void ui_draw_circle(SDL_Renderer *renderer, float cx, float cy,
     SDL_RenderDrawLinesF(renderer, pts, ICON_SEGMENTS + 1);
 }
 
-/* Orbit angle of the wheel around the ring: animated while hovered (and
- * enabled), static resting pose otherwise. */
-static float icon_orbit_angle(const UiButton *button)
+float ui_gear_scale(int ring_teeth, int wheel_teeth, int outside,
+                    float max_radius, float span, float wheel_weight)
 {
-    if (button->enabled && button_hovered(button)) {
-        Uint32 ticks = SDL_GetTicks();
+    int ring = SDL_max(ring_teeth, 1);
+    int wheel = SDL_max(wheel_teeth, 1);
+    float scale = max_radius / (float)SDL_max(ring, wheel);
 
-        return (float)UI_TWO_PI * (float)(ticks % ICON_ORBIT_MS) /
-               (float)ICON_ORBIT_MS;
+    if (outside) {
+        scale = SDL_min(scale,
+                        span / ((float)ring + wheel_weight * (float)wheel));
     }
-    return ICON_REST_ANGLE;
+    return scale;
 }
 
-/* Draws the mode diagram: the fixed circle, the wheel rolling inside or
- * outside of it (tangent, with its true rolling rotation shown by a spoke
- * and pen dot). Centred horizontally, in the top ICON_AREA_H of the
- * button. */
-static void ui_button_draw_icon(SDL_Renderer *renderer, const UiButton *button,
-                                const UiTheme *theme)
+/* ---- Dials -------------------------------------------------------------------- */
+
+static void ui_fill_circle(SDL_Renderer *renderer, float cx, float cy,
+                           float radius, SDL_Color color)
 {
-    float cx = (float)button->rect.x + (float)button->rect.w / 2.0f;
-    float cy = (float)button->rect.y + (float)ICON_AREA_H / 2.0f;
-    int inside = button->icon == UI_BUTTON_ICON_WHEEL_INSIDE;
-    float orbit = inside ? (ICON_RING_R - ICON_WHEEL_R)
-                         : (ICON_RING_R + ICON_WHEEL_R);
-    float theta = icon_orbit_angle(button);
-    float wx = cx + orbit * cosf(theta);
-    float wy = cy + orbit * sinf(theta);
-    /* True rolling rotation of the wheel (matches the trochoid math). */
-    float ratio = inside ? -(ICON_RING_R - ICON_WHEEL_R) / ICON_WHEEL_R
-                          : (ICON_RING_R + ICON_WHEEL_R) / ICON_WHEEL_R;
-    float phi = ratio * theta;
-    SDL_Color ring = button->enabled ? theme->text : theme->dim;
-    SDL_Color wheel = button->enabled ? theme->accent : theme->dim;
-    SDL_FRect pen;
+    float dy;
 
-    ui_draw_circle(renderer, cx, cy, ICON_RING_R, ring);
-    ui_draw_circle(renderer, wx, wy, ICON_WHEEL_R, wheel);
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    for (dy = -radius; dy <= radius; dy += 1.0f) {
+        float half = sqrtf(radius * radius - dy * dy);
 
-    /* Spoke + pen dot at its tip: the wheel's rotation is visible. */
-    SDL_SetRenderDrawColor(renderer, wheel.r, wheel.g, wheel.b, wheel.a);
-    SDL_RenderDrawLineF(renderer, wx, wy,
-                        wx + ICON_WHEEL_R * cosf(phi),
-                        wy + ICON_WHEEL_R * sinf(phi));
-    pen.w = 4.0f;
-    pen.h = 4.0f;
-    pen.x = wx + ICON_WHEEL_R * cosf(phi) - 2.0f;
-    pen.y = wy + ICON_WHEEL_R * sinf(phi) - 2.0f;
-    SDL_SetRenderDrawColor(renderer, ring.r, ring.g, ring.b, ring.a);
-    SDL_RenderFillRectF(renderer, &pen);
+        SDL_RenderDrawLineF(renderer, cx - half, cy + dy, cx + half, cy + dy);
+    }
+}
+
+/* A pill-shaped switch with a round knob, right-aligned in the button. */
+static void button_draw_switch(SDL_Renderer *renderer, const UiButton *button,
+                               const UiTheme *theme)
+{
+    float radius = SWITCH_H / 2.0f;
+    float left = (float)(button->rect.x + button->rect.w - SWITCH_MARGIN -
+                         SWITCH_W);
+    float right = left + SWITCH_W;
+    float cy = (float)button->rect.y + (float)button->rect.h / 2.0f;
+    /* Grey when off and dark when disabled, so the track always stands out
+     * from the row. */
+    SDL_Color track = !button->enabled ? theme->bg
+                      : button->on     ? theme->accent
+                                       : theme->dim;
+    SDL_Color knob = button->enabled ? theme->text : theme->dim;
+    SDL_FRect middle = {left + radius, cy - radius, SWITCH_W - 2.0f * radius,
+                        SWITCH_H};
+
+    ui_fill_circle(renderer, left + radius, cy, radius, track);
+    ui_fill_circle(renderer, right - radius, cy, radius, track);
+    SDL_SetRenderDrawColor(renderer, track.r, track.g, track.b, track.a);
+    SDL_RenderFillRectF(renderer, &middle);
+    ui_fill_circle(renderer, button->on ? right - radius : left + radius, cy,
+                   radius - 3.0f, knob);
 }
 
 void ui_button_draw(SDL_Renderer *renderer, const UiButton *button,
@@ -149,7 +157,7 @@ void ui_button_draw(SDL_Renderer *renderer, const UiButton *button,
     SDL_Color label_color = button->enabled ? theme->text : theme->dim;
     int label_w = 0;
     int label_h = 0;
-    int label_y;
+    int label_x;
 
     SDL_SetRenderDrawColor(renderer, fill.r, fill.g, fill.b, fill.a);
     SDL_RenderFillRect(renderer, &button->rect);
@@ -157,22 +165,337 @@ void ui_button_draw(SDL_Renderer *renderer, const UiButton *button,
                             theme->border.b, theme->border.a);
     SDL_RenderDrawRect(renderer, &button->rect);
 
-    /* Tall layout for icon buttons: the diagram fills the top area, the
-     * label is centred in the strip below it. */
-    if (button->icon != UI_BUTTON_ICON_NONE) {
-        ui_button_draw_icon(renderer, button, theme);
-        label_y = button->rect.y + ICON_AREA_H;
-        font_measure(button->label, label_color, &label_w, &label_h);
-        font_draw(renderer, button->label, label_color,
-                  button->rect.x + (button->rect.w - label_w) / 2,
-                  label_y + ((button->rect.h - ICON_AREA_H) - label_h) / 2);
+    font_measure(button->label, label_color, &label_w, &label_h);
+    label_x = button->rect.x + (button->rect.w - label_w) / 2;
+    if (button->is_switch) {
+        label_x = button->rect.x + SWITCH_MARGIN;
+        button_draw_switch(renderer, button, theme);
+    }
+    font_draw(renderer, button->label, label_color, label_x,
+              button->rect.y + (button->rect.h - label_h) / 2);
+}
+
+void ui_dial_set(UiDial *dial, int value)
+{
+    if (value < dial->min) {
+        value = dial->min;
+    }
+    if (value > dial->max) {
+        value = dial->max;
+    }
+    dial->value = value;
+}
+
+/* The number column, right of the pictogram. */
+static SDL_Rect dial_number_rect(const UiDial *dial)
+{
+    SDL_Rect column = dial->rect;
+
+    column.x += DIAL_ART_W;
+    column.w -= DIAL_ART_W;
+    return column;
+}
+
+SDL_Rect ui_dial_up_rect(const UiDial *dial)
+{
+    SDL_Rect up = dial_number_rect(dial);
+
+    up.h = DIAL_ARROW_H;
+    return up;
+}
+
+SDL_Rect ui_dial_down_rect(const UiDial *dial)
+{
+    SDL_Rect down = dial_number_rect(dial);
+
+    down.y += down.h - DIAL_ARROW_H;
+    down.h = DIAL_ARROW_H;
+    return down;
+}
+
+static void dial_stop_typing(UiDial *dial)
+{
+    if (dial->editing) {
+        dial->editing = 0;
+        dial->typed[0] = '\0';
+        SDL_StopTextInput();
+    }
+}
+
+void ui_dial_validate(UiDial *dial)
+{
+    if (dial->editing && dial->typed[0] != '\0') {
+        ui_dial_set(dial, SDL_atoi(dial->typed));
+    }
+    dial_stop_typing(dial);
+}
+
+/* Appends digits. One that would exceed the maximum is refused; the minimum
+ * can only be checked on validation ("1" is a fine start for "150"). */
+static void dial_type(UiDial *dial, const char *text)
+{
+    for (; *text != '\0'; text++) {
+        if (*text >= '0' && *text <= '9') {
+            int number = SDL_atoi(dial->typed) * 10 + (*text - '0');
+
+            if (number <= dial->max) {
+                snprintf(dial->typed, sizeof(dial->typed), "%d", number);
+            }
+        }
+    }
+}
+
+static void dial_key(UiDial *dial, SDL_Keycode key)
+{
+    size_t length = SDL_strlen(dial->typed);
+
+    if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+        ui_dial_validate(dial);
+    } else if (key == SDLK_ESCAPE) {
+        dial_stop_typing(dial);
+    } else if (key == SDLK_BACKSPACE && length > 0) {
+        dial->typed[length - 1] = '\0';
+    }
+}
+
+static void dial_press(UiDial *dial, int x, int y)
+{
+    SDL_Rect column = dial_number_rect(dial);
+    SDL_Rect up = ui_dial_up_rect(dial);
+    SDL_Rect down = ui_dial_down_rect(dial);
+
+    if (point_in_rect(x, y, &up)) {
+        ui_dial_set(dial, dial->value + 1);
+    } else if (point_in_rect(x, y, &down)) {
+        ui_dial_set(dial, dial->value - 1);
+    } else if (point_in_rect(x, y, &column)) {
+        dial->dragging = 1;
+        dial->moved = 0;
+        dial->drag_y = y;
+        dial->drag_value = dial->value;
+    }
+}
+
+void ui_dial_event(UiDial *dial, const SDL_Event *event)
+{
+    if (dial->locked) {
+        dial->dragging = 0;
+        dial_stop_typing(dial);
         return;
     }
+    switch (event->type) {
+    case SDL_MOUSEBUTTONDOWN:
+        ui_dial_validate(dial);
+        if (event->button.button == SDL_BUTTON_LEFT) {
+            dial_press(dial, event->button.x, event->button.y);
+        }
+        break;
+    case SDL_MOUSEMOTION:
+        if (dial->dragging) {
+            /* One unit per pixel; dragging up increases. */
+            int delta = dial->drag_y - event->motion.y;
 
-    font_measure(button->label, label_color, &label_w, &label_h);
-    font_draw(renderer, button->label, label_color,
-              button->rect.x + (button->rect.w - label_w) / 2,
-              button->rect.y + (button->rect.h - label_h) / 2);
+            if (delta >= DIAL_CLICK_SLOP || delta <= -DIAL_CLICK_SLOP) {
+                dial->moved = 1;
+            }
+            if (dial->moved) {
+                ui_dial_set(dial, dial->drag_value + delta);
+            }
+        }
+        break;
+    case SDL_MOUSEBUTTONUP:
+        if (dial->dragging && !dial->moved) {
+            dial->editing = 1; /* a plain click on the number */
+            dial->typed[0] = '\0';
+            SDL_StartTextInput();
+        }
+        dial->dragging = 0;
+        break;
+    case SDL_TEXTINPUT:
+        if (dial->editing) {
+            dial_type(dial, event->text.text);
+        }
+        break;
+    case SDL_KEYDOWN:
+        if (dial->editing) {
+            dial_key(dial, event->key.keysym.sym);
+        }
+        break;
+    case SDL_MOUSEWHEEL: {
+        int mx = 0;
+        int my = 0;
+
+        SDL_GetMouseState(&mx, &my);
+        if (point_in_rect(mx, my, &dial->rect)) {
+            ui_dial_validate(dial);
+            ui_dial_set(dial, dial->value + (event->wheel.y > 0) -
+                                  (event->wheel.y < 0));
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+/* Ring + wheel (inside or outside) to scale, with one of the two filled. At
+ * rest the wheel sits on the right; while the card is hovered it rolls, with
+ * its true rotation shown by the pen it carries. */
+static void dial_draw_gears(SDL_Renderer *renderer, const UiDial *dial,
+                            const UiTheme *theme, float cx, float cy)
+{
+    int inside = !dial->wheel_outside;
+    float scale = ui_gear_scale(dial->ring_teeth, dial->wheel_teeth, !inside,
+                                DIAL_GEAR_R, DIAL_GEAR_SPAN, 2.0f);
+    float ring_r = scale * (float)dial->ring_teeth;
+    float wheel_r = SDL_max(scale * (float)dial->wheel_teeth, GEAR_MIN_PX);
+    float orbit = inside ? ring_r - wheel_r : ring_r + wheel_r;
+    float theta = 0.0f;
+    float wx;
+    float wy;
+    int rolling;
+    int mx = 0;
+    int my = 0;
+    int wheel_filled = dial->icon == UI_DIAL_ICON_WHEEL;
+
+    SDL_GetMouseState(&mx, &my);
+    rolling = !dial->locked && point_in_rect(mx, my, &dial->rect);
+    if (rolling) {
+        theta = (float)UI_TWO_PI * (float)(SDL_GetTicks() % ICON_ORBIT_MS) /
+                (float)ICON_ORBIT_MS;
+    }
+    /* Screen y grows downwards: subtract the sines, so the wheel turns the
+     * same way as the curve on the canvas. */
+    wx = cx + orbit * cosf(theta);
+    wy = cy - orbit * sinf(theta);
+
+    if (wheel_filled) {
+        ui_draw_circle(renderer, cx, cy, ring_r, theme->text);
+        ui_fill_circle(renderer, wx, wy, wheel_r, theme->accent);
+    } else {
+        ui_fill_circle(renderer, cx, cy, ring_r, theme->accent);
+        ui_fill_circle(renderer, wx, wy, wheel_r, theme->widget);
+        ui_draw_circle(renderer, wx, wy, wheel_r, theme->text);
+    }
+
+    if (rolling) {
+        SDL_Color mark = wheel_filled ? theme->widget : theme->text;
+        float phi = theta * (inside ? -orbit : orbit) / wheel_r;
+        float hole = wheel_r * (float)dial->pen_percent / 100.0f;
+        float arm = inside ? hole : -hole;
+        float pen_x = wx + arm * cosf(phi);
+        float pen_y = wy - arm * sinf(phi);
+
+        SDL_SetRenderDrawColor(renderer, mark.r, mark.g, mark.b, mark.a);
+        SDL_RenderDrawLineF(renderer, wx, wy, pen_x, pen_y);
+        ui_fill_circle(renderer, pen_x, pen_y, 2.0f, mark);
+    }
+}
+
+/* The wheel and its pen, at `value` percent of the radius: always inside the
+ * wheel, like the holes of a real spirograph. */
+static void dial_draw_pen(SDL_Renderer *renderer, const UiDial *dial,
+                          const UiTheme *theme, float cx, float cy)
+{
+    float pen_x = cx + DIAL_PEN_WHEEL_R * (float)dial->value / 100.0f;
+
+    ui_draw_circle(renderer, cx, cy, DIAL_PEN_WHEEL_R, theme->text);
+    ui_fill_circle(renderer, cx, cy, 2.0f, theme->dim);
+    SDL_SetRenderDrawColor(renderer, theme->dim.r, theme->dim.g,
+                           theme->dim.b, theme->dim.a);
+    SDL_RenderDrawLineF(renderer, cx, cy, pen_x, cy);
+    ui_fill_circle(renderer, pen_x, cy, 4.0f, theme->accent);
+}
+
+/* A small chevron pointing up (direction -1) or down (+1). */
+static void dial_draw_arrow(SDL_Renderer *renderer, const SDL_Rect *area,
+                            float direction, SDL_Color color)
+{
+    float cx = (float)area->x + (float)area->w / 2.0f;
+    float cy = (float)area->y + (float)area->h / 2.0f;
+    float tip = cy + direction * DIAL_ARROW_HALF_H;
+    float base = cy - direction * DIAL_ARROW_HALF_H;
+
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    SDL_RenderDrawLineF(renderer, cx - DIAL_ARROW_HALF_W, base, cx, tip);
+    SDL_RenderDrawLineF(renderer, cx, tip, cx + DIAL_ARROW_HALF_W, base);
+}
+
+void ui_dial_draw(SDL_Renderer *renderer, const UiDial *dial,
+                  const UiTheme *theme)
+{
+    float art_cx = (float)dial->rect.x + (float)DIAL_ART_W / 2.0f;
+    float art_cy = (float)(dial->rect.y + DIAL_ART_CY);
+    SDL_Rect column = dial_number_rect(dial);
+    SDL_Rect up = ui_dial_up_rect(dial);
+    SDL_Rect down = ui_dial_down_rect(dial);
+    UiTheme colors = *theme;
+    SDL_Color number_color;
+    char number[16];
+    char caption[48];
+    int w = 0;
+    int h = 0;
+
+    if (dial->locked) {
+        colors.text = theme->dim;
+        colors.accent = theme->dim;
+    }
+    number_color = dial->dragging || dial->editing ? colors.accent
+                                                   : colors.text;
+
+    SDL_SetRenderDrawColor(renderer, theme->widget.r, theme->widget.g,
+                           theme->widget.b, theme->widget.a);
+    SDL_RenderFillRect(renderer, &dial->rect);
+    SDL_SetRenderDrawColor(renderer, theme->border.r, theme->border.g,
+                           theme->border.b, theme->border.a);
+    SDL_RenderDrawRect(renderer, &dial->rect);
+
+    if (dial->icon == UI_DIAL_ICON_PEN) {
+        dial_draw_pen(renderer, dial, &colors, art_cx, art_cy);
+    } else {
+        dial_draw_gears(renderer, dial, &colors, art_cx, art_cy);
+    }
+
+    font_measure(dial->label, colors.text, &w, &h);
+    font_draw(renderer, dial->label, colors.text,
+              dial->rect.x + (DIAL_ART_W - w) / 2,
+              dial->rect.y + DIAL_LABEL_Y);
+
+    snprintf(caption, sizeof(caption), "%d \u00e0 %d %s", dial->min, dial->max,
+             dial->unit != NULL ? dial->unit : "");
+    font_measure_small(caption, theme->dim, &w, &h);
+    font_draw_small(renderer, caption, theme->dim,
+                    dial->rect.x + (DIAL_ART_W - w) / 2,
+                    dial->rect.y + DIAL_CAPTION_Y);
+
+    /* While typing: the digits so far, or the current value faded until the
+     * first one; underlined either way. */
+    if (dial->editing && dial->typed[0] != '\0') {
+        snprintf(number, sizeof(number), "%s", dial->typed);
+    } else {
+        snprintf(number, sizeof(number), "%d", dial->value);
+        if (dial->editing) {
+            number_color = theme->dim;
+        }
+    }
+    font_measure_large(number, number_color, &w, &h);
+    font_draw_large(renderer, number, number_color,
+                    column.x + (column.w - w) / 2,
+                    column.y + (column.h - h) / 2);
+    if (dial->editing) {
+        SDL_Rect cursor = {column.x + 22, column.y + column.h / 2 + 22,
+                           column.w - 44, 2};
+
+        SDL_SetRenderDrawColor(renderer, theme->accent.r, theme->accent.g,
+                               theme->accent.b, theme->accent.a);
+        SDL_RenderFillRect(renderer, &cursor);
+    }
+    if (!dial->locked) {
+        dial_draw_arrow(renderer, &up, -1.0f,
+                        dial->value < dial->max ? theme->dim : theme->hover);
+        dial_draw_arrow(renderer, &down, 1.0f,
+                        dial->value > dial->min ? theme->dim : theme->hover);
+    }
 }
 
 /* ---- Sliders ------------------------------------------------------------------ */
@@ -227,8 +550,7 @@ static void slider_set_value_from_x(UiSlider *slider, int x)
     }
     value = slider->min + frac * (slider->max - slider->min);
 
-    /* Optional snapping (e.g. integer radii, so R:r stays rational and
-     * every spirograph curve closes at its exact period). */
+    /* Optional snapping. */
     if (slider->step > 0.0) {
         value = slider->min +
                 floor((value - slider->min) / slider->step + 0.5) * slider->step;
@@ -248,7 +570,8 @@ void ui_slider_event(UiSlider *slider, const SDL_Event *event)
     switch (event->type) {
     case SDL_MOUSEBUTTONDOWN:
         if (event->button.button == SDL_BUTTON_LEFT &&
-            point_in_rect(event->button.x, event->button.y, &slider->rect)) {
+            point_in_rect(event->button.x, event->button.y, &slider->rect) &&
+            event->button.y >= slider_handle_rect(slider).y) {
             slider->dragging = 1;
             slider_set_value_from_x(slider, event->button.x);
         }
@@ -266,39 +589,6 @@ void ui_slider_event(UiSlider *slider, const SDL_Event *event)
     }
 }
 
-/* Draws the pen diagram: the wheel (its radius represents r) and the pen
- * dot at the current distance d from the wheel's centre — the ratio that
- * decides between soft curves (d < r) and loops (d > r). */
-static void ui_slider_draw_pen_diagram(SDL_Renderer *renderer,
-                                        const UiSlider *slider,
-                                        const UiTheme *theme)
-{
-    float x0 = (float)slider->rect.x + 18.0f;
-    float cy = (float)slider->rect.y + 22.0f + (float)PEN_DIAGRAM_H / 2.0f;
-    double ratio = slider->wheel_radius > 0.0
-                       ? slider->value / slider->wheel_radius
-                       : 0.0;
-    double arm = (double)PEN_WHEEL_R * ratio;
-    SDL_FRect pen;
-
-    if (arm > (double)PEN_ARM_MAX) {
-        arm = (double)PEN_ARM_MAX; /* very long arms clamp at the strip edge */
-    }
-
-    ui_draw_circle(renderer, x0, cy, PEN_WHEEL_R, theme->dim);
-    SDL_SetRenderDrawColor(renderer, theme->dim.r, theme->dim.g,
-                           theme->dim.b, theme->dim.a);
-    SDL_RenderDrawLineF(renderer, x0, cy, x0 + (float)arm, cy);
-
-    pen.w = 4.0f;
-    pen.h = 4.0f;
-    pen.x = x0 + (float)arm - 2.0f;
-    pen.y = cy - 2.0f;
-    SDL_SetRenderDrawColor(renderer, theme->accent.r, theme->accent.g,
-                           theme->accent.b, theme->accent.a);
-    SDL_RenderFillRectF(renderer, &pen);
-}
-
 void ui_slider_draw(SDL_Renderer *renderer, const UiSlider *slider,
                     const UiTheme *theme)
 {
@@ -310,6 +600,11 @@ void ui_slider_draw(SDL_Renderer *renderer, const UiSlider *slider,
     font_draw(renderer, slider->label, theme->text,
               slider->rect.x, slider->rect.y);
     snprintf(value, sizeof(value), "%.*f", slider->decimals, slider->value);
+    for (char *c = value; *c != '\0'; c++) {
+        if (*c == '.') {
+            *c = ','; /* French interface */
+        }
+    }
     {
         int value_w = 0;
         int value_h = 0;
@@ -317,11 +612,6 @@ void ui_slider_draw(SDL_Renderer *renderer, const UiSlider *slider,
         font_measure(value, theme->dim, &value_w, &value_h);
         font_draw(renderer, value, theme->dim,
                   slider->rect.x + slider->rect.w - value_w, slider->rect.y);
-    }
-
-    /* Optional illustrative diagram between the label line and the track. */
-    if (slider->icon == UI_SLIDER_ICON_PEN) {
-        ui_slider_draw_pen_diagram(renderer, slider, theme);
     }
 
     SDL_SetRenderDrawColor(renderer, theme->widget.r, theme->widget.g,

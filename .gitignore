@@ -5,6 +5,12 @@ build-*/
 # Local dependency prefixes (e.g. extracted SDL2 development files)
 extern/
 
+# Coverage reports
+*.info
+coverage*.html
+coverage.xml
+coverage-badge.svg
+
 # Editors / OS noise
 *~
 .*.swp

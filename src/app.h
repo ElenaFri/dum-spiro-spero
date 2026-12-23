@@ -12,19 +12,21 @@
 #include "spiro.h"
 #include "ui.h"
 
-/* Left panel layout constants (also asserted by the layout test). */
+/* Left panel layout constants, top to bottom (also asserted by the tests). */
 #define PANEL_W 300
 #define PANEL_PAD 16
-#define TITLE_Y PANEL_PAD
-#define SLIDER_FIRST_Y 64
-#define SLIDER_H 64
-#define SLIDER_GAP 12
-#define PEN_DIAGRAM_H 44 /* ui.c: pen diagram strip height */
-#define SLIDER_D_H (SLIDER_H + PEN_DIAGRAM_H) /* pen slider carries its diagram */
-#define MODE_Y (SLIDER_FIRST_Y + 3 * (SLIDER_H + SLIDER_GAP) + SLIDER_D_H + SLIDER_GAP)
-#define MODE_BUTTON_H 140 /* Tall: animated diagram above the label. */
-#define BUTTONS_Y (MODE_Y + MODE_BUTTON_H + SLIDER_GAP)
+#define PANEL_GAP 8
+#define TITLE_Y 12
+#define CARD_H 128          /* parameter cards (dials) */
+#define MODE_H 40           /* inside/outside switch */
+#define SPEED_H 48
 #define BUTTON_H 36
+#define RING_Y 40
+#define WHEEL_Y (RING_Y + CARD_H + PANEL_GAP)
+#define PEN_Y (WHEEL_Y + CARD_H + PANEL_GAP)
+#define MODE_Y (PEN_Y + CARD_H + PANEL_GAP)
+#define SPEED_Y (MODE_Y + MODE_H + PANEL_GAP)
+#define BUTTONS_Y (SPEED_Y + SPEED_H + PANEL_GAP)
 
 typedef struct App {
     SDL_Window *window;
@@ -33,11 +35,12 @@ typedef struct App {
     Uint32 autoquit_deadline; /* 0: auto-quit disabled */
 
     UiTheme theme;
-    UiSlider slider_R;
-    UiSlider slider_r;
-    UiSlider slider_d;
+    UiDial dial_R;         /* Grand cercle. */
+    UiDial dial_r;         /* Roue. */
+    UiDial dial_d;         /* Position du stylo. */
+    UiButton button_mode;  /* Switch: roule \u00e0 l'int\u00e9rieur / ext\u00e9rieur. */
     UiSlider slider_speed; /* Trace speed, adjustable on the fly. */
-    UiButton button_mode;  /* Roule \u00e0 l'int\u00e9rieur / ext\u00e9rieur. */
+    int speed_chosen;      /* The user set the speed: keep it. */
     UiButton button_draw;
     UiButton button_stop;
     int wheel_outside;     /* 0: hypotrochoid (inside), 1: epitrochoid. */
@@ -49,10 +52,10 @@ typedef struct App {
  * (the caller owns SDL; the window and renderer are adopted by the App). */
 void app_init(App *app, SDL_Window *window, SDL_Renderer *renderer);
 
-/* Computes the widget layout for the current window size. */
+/* Computes the widget layout. */
 void app_layout(App *app);
 
-/* Pushes the current slider values into the spirograph model. */
+/* Pushes the current parameter values into the spirograph model. */
 void app_sync_params(App *app);
 
 /* Routes one event to the widgets and the spirograph model. */

@@ -3,7 +3,8 @@
 
 Usage: gen_coverage_badge.py <percentage> <output.svg>
 
-The percentage is a number in [0, 100] (decimals allowed, displayed rounded).
+The percentage is a number in [0, 100] (decimals allowed, displayed rounded
+down, so the figure never contradicts the colour).
 Badge colour: green >= 90 (project target), yellow >= 75, red below.
 
 The output argument must be a plain file name: the badge is written to the
@@ -25,7 +26,7 @@ CHAR_WIDTH = 6.2  # average glyph width for Verdana/Helvetica at 11px
 
 
 def badge(pct: float) -> str:
-    value = f"{round(pct)}%"
+    value = f"{int(pct)}%"
     if pct >= 90:
         color = "#4c1"  # bright green
     elif pct >= 75:

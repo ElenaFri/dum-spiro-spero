@@ -5,8 +5,8 @@
  * All application logic lives in app.c (unit-tested). The same code builds
  * natively (Linux) and to WebAssembly (Emscripten).
  *
- * Env var DSS_AUTOQUIT_MS (optional): exit automatically after this many
- * milliseconds. Useful for smoke tests on both targets.
+ * Env var DSS_AUTOQUIT_MS (optional, native): exit automatically after this
+ * many milliseconds. Used by the smoke test.
  */
 #include <stdlib.h>
 
@@ -59,9 +59,8 @@ int main(int argc, char *argv[])
         SDL_Quit();
         return EXIT_FAILURE;
     }
-    /* The left panel (3 sliders + tall pen slider + mode button + 2 buttons)
-     * needs ~625 px of height. */
-    SDL_SetWindowMinimumSize(app.window, 720, 640);
+    /* The left panel needs 600 px of height. */
+    SDL_SetWindowMinimumSize(app.window, 720, 600);
 
     app.renderer = SDL_CreateRenderer(app.window, -1, 0);
     if (app.renderer == NULL) {

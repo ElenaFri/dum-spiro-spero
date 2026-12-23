@@ -1,7 +1,8 @@
 # Dum Spiro Spero — continuous integration.
 #
-# Native builds (GCC and Clang) run the smoke tests; the WebAssembly build
-# produces the browser application. On every push to main, after all jobs
+# Native builds (GCC and Clang) run the tests; the WebAssembly build produces
+# the browser application; the coverage job measures the tests and draws the
+# badge. On every push to main, after all jobs
 # pass, the WebAssembly build is published to GitHub Pages.
 #
 # The repositories are checked out side by side so that the default

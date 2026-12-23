@@ -5,7 +5,6 @@
 #include <math.h>
 
 #include <curv2d/curve.h>
-#include <curv2d/trochoid.h>
 
 #include "test_util.h"
 #include "../src/spiro.h"
@@ -19,7 +18,7 @@ static void test_defaults(void)
     spiro_init(&s);
     CHECK(s.R == 100.0);
     CHECK(s.r == 60.0);
-    CHECK(s.d == 60.0);
+    CHECK(s.d == 40.0);
     CHECK(s.has_curve == 0);
     CHECK(s.running == 0);
     CHECK(s.t == 0.0);
@@ -44,7 +43,7 @@ static void test_start_fallback_for_non_integer_ratio(void)
     Spiro s;
 
     spiro_init(&s);
-    s.r = 60.5; /* R:r irrational -> fallback winding budget (20 turns). */
+    s.r = 60.5; /* non-integer radius -> fallback winding budget (20 turns) */
     CHECK(spiro_start(&s) == 0);
     CHECK_F(fabs(s.t_end - 20.0 * TWO_PI) < 1e-9, "t_end=%f", s.t_end);
     spiro_shutdown(&s);
@@ -153,15 +152,15 @@ static void test_active_params_frozen(void)
     spiro_start(&s);
     CHECK(s.active_R == 100.0);
     CHECK(s.active_r == 60.0);
-    CHECK(s.active_d == 60.0);
+    CHECK(s.active_d == 40.0);
 
-    /* Live slider changes do not affect the running trace's parameters. */
+    /* Later changes do not affect the running trace's parameters. */
     s.R = 150.0;
     s.r = 33.0;
     s.d = 12.0;
     CHECK(s.active_R == 100.0);
     CHECK(s.active_r == 60.0);
-    CHECK(s.active_d == 60.0);
+    CHECK(s.active_d == 40.0);
     spiro_shutdown(&s);
 }
 
@@ -192,72 +191,34 @@ static void test_closes_exactly_at_period(void)
     spiro_shutdown(&s);
 }
 
-static void test_final_sample_is_the_closing_point(void)
+static void test_drawn_line_ends_where_it_started(void)
 {
-    /* The draw path samples BY_COUNT over [0, t], so the LAST sampled vertex
-     * is exactly z(t). Replicate the mechanism at completion and verify the
-     * line joins precisely at the starting point. */
+    /* The points spiro_draw actually renders: partial trace ends at the pen,
+     * complete trace ends back on its first point. */
     Spiro s;
-    curv2d_point_t pts[1200];
-    curv2d_sample_params_t sample;
-    curv2d_point_t p_start;
-    size_t count = 0;
+    const curv2d_point_t *points = NULL;
+    curv2d_point_t pen;
+    size_t count;
 
     spiro_init(&s);
+    CHECK(spiro_sample(&s, &points) == 0); /* no trace yet */
     spiro_start(&s);
-    s.t = s.t_end; /* completed trace */
 
-    sample.mode = CURV2D_SAMPLE_BY_COUNT;
-    sample.t_start = 0.0;
-    sample.t_end = s.t;
-    sample.step = 0.0;
-    sample.count = (size_t)(s.t / (TWO_PI / 360.0)) + 2;
-
-    CHECK(curv2d_curve_sample((const curv2d_curve_t *)s.curve, &sample, pts,
-                              1200, &count) == CURV2D_OK);
-    CHECK(count == sample.count);
-
-    CHECK(curv2d_curve_evaluate((const curv2d_curve_t *)s.curve, 0.0,
-                                &p_start) == CURV2D_OK);
-    CHECK_F(fabs(pts[count - 1].x - p_start.x) < 1e-9,
-            "dx=%g", pts[count - 1].x - p_start.x);
-    CHECK_F(fabs(pts[count - 1].y - p_start.y) < 1e-9,
-            "dy=%g", pts[count - 1].y - p_start.y);
-    spiro_shutdown(&s);
-}
-
-static void test_by_step_also_closes(void)
-{
-    /* libcurv2d's BY_STEP snaps span/step to an integer when near-exact
-     * (CURV2D_SAMPLE_EPS, API_DESIGN.md §7.1), so even the R=20, r=11 case —
-     * where a naive fixed grid falls a degree short — lands its last sample
-     * exactly on the closing point. Both sampling modes close; spiro_draw
-     * uses BY_COUNT for the by-contract endpoint guarantee. */
-    curv2d_hypotrochoid_params_t params = {20.0, 11.0, 60.0};
-    curv2d_curve_t *curve = NULL;
-    curv2d_sample_params_t sample;
-    curv2d_point_t pts[4200];
-    curv2d_point_t p_end;
-    curv2d_interval_t domain;
-    size_t count = 0;
-
-    CHECK(curv2d_hypotrochoid_create(&params, &curve) == CURV2D_OK);
-    CHECK(curv2d_trochoid_period_rational(20, 11, &domain, NULL) == CURV2D_OK);
-    CHECK(curv2d_curve_evaluate(curve, domain.t_max, &p_end) == CURV2D_OK);
-
-    sample.mode = CURV2D_SAMPLE_BY_STEP;
-    sample.t_start = 0.0;
-    sample.t_end = domain.t_max;
-    sample.step = TWO_PI / 360.0;
-    sample.count = 0;
-    CHECK(curv2d_curve_sample(curve, &sample, pts, 4200, &count) == CURV2D_OK);
+    spiro_update(&s, 1.0);
+    count = spiro_sample(&s, &points);
     CHECK(count >= 2);
-    CHECK_F(fabs(pts[count - 1].x - p_end.x) + fabs(pts[count - 1].y - p_end.y)
-                 < 1e-9,
-            "ecart=%.3g",
-            fabs(pts[count - 1].x - p_end.x) + fabs(pts[count - 1].y - p_end.y));
+    CHECK(curv2d_curve_evaluate((const curv2d_curve_t *)s.curve, s.t, &pen) ==
+          CURV2D_OK);
+    CHECK(fabs(points[count - 1].x - pen.x) < 1e-9);
+    CHECK(fabs(points[count - 1].y - pen.y) < 1e-9);
 
-    curv2d_curve_destroy(curve);
+    spiro_update(&s, 1e6);
+    count = spiro_sample(&s, &points);
+    CHECK_F(fabs(points[count - 1].x - points[0].x) < 1e-9, "dx=%g",
+            points[count - 1].x - points[0].x);
+    CHECK_F(fabs(points[count - 1].y - points[0].y) < 1e-9, "dy=%g",
+            points[count - 1].y - points[0].y);
+    spiro_shutdown(&s);
 }
 
 static void test_epitrochoid_mode(void)
@@ -304,16 +265,16 @@ static void test_extreme_configurations(void)
 
     spiro_init(&s);
 
-    /* Worst duration case: consecutive integers are coprime (97 windings).
+    /* Worst duration case: coprime radii (97 windings).
      * The adaptive speed must bound the trace time to ~30 s instead of
      * ~3.5 min, and the completed trace (35k points) must draw. */
     s.R = 200.0;
-    s.r = 97.0;
+    s.r = 97.0; /* prime: does not divide 200 */
     s.d = 60.0;
     CHECK(spiro_start(&s) == 0);
     CHECK_F(fabs(s.t_end - 97.0 * TWO_PI) < 1e-9, "t_end=%f", s.t_end);
-    CHECK_F(s.speed == 20.0, "speed=%f (doit etre borne au max)", s.speed);
-    CHECK_F(s.t_end / s.speed <= 40.0, "duree=%.1fs", s.t_end / s.speed);
+    CHECK_F(s.speed == 20.0, "speed=%f (should hit the max)", s.speed);
+    CHECK_F(s.t_end / s.speed <= 40.0, "duration=%.1fs", s.t_end / s.speed);
     spiro_update(&s, 1e6);
     CHECK(s.t == s.t_end);
     spiro_shutdown(&s);
@@ -325,7 +286,7 @@ static void test_extreme_configurations(void)
     s.d = 0.0;
     CHECK(spiro_start(&s) == 0);
     CHECK_F(fabs(s.t_end - TWO_PI) < 1e-9, "t_end=%f", s.t_end);
-    CHECK_F(s.speed == 1.5, "speed=%f (doit etre borne au min)", s.speed);
+    CHECK_F(s.speed == 1.5, "speed=%f (should hit the min)", s.speed);
     spiro_shutdown(&s);
 
     /* Wheel larger than the ring, outside mode: legitimate epitrochoid. */
@@ -346,7 +307,7 @@ static void test_extreme_configurations(void)
     spiro_init(&s);
     s.R = 101.0; /* coprime with 100: 100 windings */
     s.r = 100.0;
-    s.d = 200.0;
+    s.d = 99.0;
     CHECK(spiro_start(&s) == 0);
     spiro_update(&s, 1e6);
     spiro_draw(&s, renderer, canvas); /* 36k points: must not fail */
@@ -401,8 +362,7 @@ int main(void)
     test_epitrochoid_mode();
     test_extreme_configurations();
     test_closes_exactly_at_period();
-    test_final_sample_is_the_closing_point();
-    test_by_step_also_closes();
+    test_drawn_line_ends_where_it_started();
     test_draw_paths();
-    return dss_test_result("test_sprio");
+    return dss_test_result("test_spiro");
 }

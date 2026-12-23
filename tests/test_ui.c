@@ -1,5 +1,5 @@
 /*
- * Widget tests: slider value mapping and drag behaviour, button activation
+ * Widget tests: slider and dial adjustment, button activation
  * (enabled/disabled, inside/outside), and the draw paths.
  */
 #include <math.h>
@@ -89,6 +89,11 @@ static void test_slider_outside_is_ignored(void)
     s.rect.w = 200;
     s.rect.h = 64;
 
+    /* Press on the label row, above the track: ignored. */
+    send_mouse_down(&s, 100, 5);
+    CHECK(s.dragging == 0);
+    CHECK(s.value == 50.0);
+
     /* Press far outside the rect: no drag starts, value unchanged. */
     send_mouse_down(&s, 500, 500);
     CHECK(s.dragging == 0);
@@ -125,6 +130,129 @@ static void test_slider_snapping(void)
     CHECK(s.value == 100.0);
     send_mouse_motion(&s, -5000, 60);
     CHECK(s.value == 0.0);
+}
+
+static void send_dial(UiDial *d, Uint32 type, int x, int y)
+{
+    SDL_Event e;
+
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = type;
+    if (type == SDL_MOUSEMOTION) {
+        e.motion.x = x;
+        e.motion.y = y;
+    } else {
+        e.button.button = SDL_BUTTON_LEFT;
+        e.button.x = x;
+        e.button.y = y;
+    }
+    ui_dial_event(d, &e);
+}
+
+static void test_dial_vertical_adjustment(void)
+{
+    UiDial d;
+    SDL_Rect up;
+    SDL_Rect down;
+    int x;
+
+    SDL_memset(&d, 0, sizeof(d));
+    d.label = "test";
+    d.min = 10;
+    d.max = 50;
+    d.value = 30;
+    d.rect = (SDL_Rect){0, 0, 268, 92};
+    up = ui_dial_up_rect(&d);
+    down = ui_dial_down_rect(&d);
+    x = up.x + up.w / 2;
+
+    send_dial(&d, SDL_MOUSEBUTTONDOWN, x, up.y + 1);
+    CHECK(d.value == 31);
+    send_dial(&d, SDL_MOUSEBUTTONDOWN, x, down.y + 1);
+    CHECK(d.value == 30);
+
+    /* Drag the number: up increases, down decreases, both clamped. */
+    send_dial(&d, SDL_MOUSEBUTTONDOWN, x, 46);
+    send_dial(&d, SDL_MOUSEMOTION, x, 36);
+    CHECK_F(d.value == 40, "value=%d", d.value);
+    send_dial(&d, SDL_MOUSEMOTION, x, -500);
+    CHECK(d.value == 50);
+    send_dial(&d, SDL_MOUSEMOTION, x, 500);
+    CHECK(d.value == 10);
+    send_dial(&d, SDL_MOUSEBUTTONUP, x, 500);
+    send_dial(&d, SDL_MOUSEMOTION, x, 0);
+    CHECK(d.value == 10);
+
+    /* A locked dial ignores input, and drops a drag in progress. */
+    send_dial(&d, SDL_MOUSEBUTTONDOWN, x, 46);
+    d.locked = 1;
+    send_dial(&d, SDL_MOUSEMOTION, x, 0);
+    send_dial(&d, SDL_MOUSEBUTTONDOWN, x, up.y + 1);
+    CHECK(d.value == 10);
+    CHECK(d.dragging == 0);
+    d.locked = 0;
+
+    /* A press on the pictogram side does nothing. */
+    send_dial(&d, SDL_MOUSEBUTTONDOWN, 20, 46);
+    CHECK(d.dragging == 0);
+    CHECK(d.value == 10);
+}
+
+static void test_dial_mouse_wheel(void)
+{
+    SDL_Window *window = NULL;
+    SDL_Renderer *renderer = NULL;
+    SDL_Event e;
+    UiDial d;
+
+    if (dss_test_setup(&window, &renderer) != 0) {
+        dss_test_failures++;
+        return;
+    }
+    SDL_memset(&d, 0, sizeof(d));
+    d.max = 100;
+    d.value = 50;
+    d.rect = (SDL_Rect){100, 100, 268, 92};
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = SDL_MOUSEWHEEL;
+
+    SDL_WarpMouseInWindow(window, 150, 150);
+    SDL_PumpEvents();
+    e.wheel.y = 3;
+    ui_dial_event(&d, &e);
+    CHECK(d.value == 51);
+    e.wheel.y = -1;
+    ui_dial_event(&d, &e);
+    CHECK(d.value == 50);
+
+    SDL_WarpMouseInWindow(window, 5, 5); /* outside the card */
+    SDL_PumpEvents();
+    ui_dial_event(&d, &e);
+    CHECK(d.value == 50);
+
+    dss_test_teardown(window, renderer);
+}
+
+/* Every circle and wheel the interface allows must fit in its pictogram. */
+static void test_gear_pictograms_fit(void)
+{
+    int misfits = 0;
+
+    for (int ring = 20; ring <= 200; ring++) {
+        for (int wheel = 5; wheel <= 100; wheel++) {
+            for (int outside = wheel < ring ? 0 : 1; outside <= 1; outside++) {
+                float scale = ui_gear_scale(ring, wheel, outside, 42.0f, 42.0f,
+                                            2.0f);
+
+                misfits += scale * (float)ring > 42.01f;
+                /* Outside, the wheel's whole orbit must fit. */
+                if (outside) {
+                    misfits += scale * (float)(ring + 2 * wheel) > 42.01f;
+                }
+            }
+        }
+    }
+    CHECK_F(misfits == 0, "%d", misfits);
 }
 
 static void test_button_activation(void)
@@ -201,32 +329,37 @@ static void test_draw_paths(void)
     s.rect.x = 10;
     s.rect.y = 10;
     s.rect.w = 200;
-    s.rect.h = 108; /* pen-slider height (SLIDER_H + diagram strip) */
-    s.icon = UI_SLIDER_ICON_PEN;
-    s.wheel_radius = 30.0; /* ratio 1.4: pen just outside the wheel */
+    s.rect.h = 48;
     ui_slider_draw(renderer, &s, &theme);
 
-    /* Very long arm (ratio 40): the clamp path. */
-    s.value = 200.0;
-    s.wheel_radius = 5.0;
-    ui_slider_draw(renderer, &s, &theme);
+    /* Every dial pictogram, wheel inside and outside. */
+    {
+        static const UiDialIcon icons[] = {UI_DIAL_ICON_RING,
+                                           UI_DIAL_ICON_WHEEL,
+                                           UI_DIAL_ICON_PEN};
+        UiDial d;
+        int i;
 
-    /* Pen at the wheel centre, degenerate guard (r = 0). */
-    s.value = 0.0;
-    s.wheel_radius = 0.0;
-    ui_slider_draw(renderer, &s, &theme);
-
-    /* Plain slider (no diagram). */
-    SDL_memset(&s, 0, sizeof(s));
-    s.label = "Rayon";
-    s.min = 0.0;
-    s.max = 100.0;
-    s.value = 42.0;
-    s.rect.x = 10;
-    s.rect.y = 10;
-    s.rect.w = 200;
-    s.rect.h = 64;
-    ui_slider_draw(renderer, &s, &theme);
+        SDL_memset(&d, 0, sizeof(d));
+        d.label = "Roue";
+        d.max = 100;
+        d.value = 40;
+        d.unit = "dents";
+        d.ring_teeth = 100;
+        d.wheel_teeth = 60;
+        d.rect = (SDL_Rect){10, 10, 268, 92};
+        for (i = 0; i < 6; i++) {
+            d.icon = icons[i % 3];
+            d.wheel_outside = i >= 3;
+            d.dragging = i >= 3;
+            d.locked = i == 0;
+            ui_dial_draw(renderer, &d, &theme);
+        }
+        d.value = d.max; /* faded arrow at the limit */
+        ui_dial_draw(renderer, &d, &theme);
+        d.value = d.min;
+        ui_dial_draw(renderer, &d, &theme);
+    }
 
     SDL_memset(&b, 0, sizeof(b));
     b.label = "Dessiner";
@@ -239,20 +372,38 @@ static void test_draw_paths(void)
     b.enabled = 0;
     ui_button_draw(renderer, &b, &theme);
 
-    /* Mode buttons with the wheel diagram: inside and outside, hovered
-     * (animated path, mouse warped onto the button) and at rest. */
-    b.icon = UI_BUTTON_ICON_WHEEL_INSIDE;
-    b.enabled = 1;
-    b.rect.h = 140;
-    SDL_WarpMouseInWindow(window, b.rect.x + b.rect.w / 2,
-                          b.rect.y + b.rect.h / 2);
-    ui_button_draw(renderer, &b, &theme);
-    b.icon = UI_BUTTON_ICON_WHEEL_OUTSIDE;
-    ui_button_draw(renderer, &b, &theme);
-    SDL_WarpMouseInWindow(window, 0, 0); /* leave: resting pose */
-    ui_button_draw(renderer, &b, &theme);
-    b.enabled = 0;
-    ui_button_draw(renderer, &b, &theme);
+    /* The switch, off and on, enabled and not. */
+    b.is_switch = 1;
+    b.rect.w = 268;
+    for (int state = 0; state < 4; state++) {
+        b.on = state & 1;
+        b.enabled = state >> 1;
+        ui_button_draw(renderer, &b, &theme);
+    }
+
+    /* Hovered circle/wheel cards: the wheel rolls, inside and outside. */
+    {
+        UiDial d;
+
+        SDL_memset(&d, 0, sizeof(d));
+        d.label = "Roue";
+        d.unit = "dents";
+        d.max = 100;
+        d.value = 60;
+        d.ring_teeth = 100;
+        d.wheel_teeth = 60;
+        d.pen_percent = 67;
+        d.rect = (SDL_Rect){10, 10, 268, 128};
+        SDL_WarpMouseInWindow(window, 60, 60);
+        SDL_PumpEvents();
+        for (int i = 0; i < 4; i++) {
+            d.icon = i & 1 ? UI_DIAL_ICON_WHEEL : UI_DIAL_ICON_RING;
+            d.wheel_outside = i >> 1;
+            ui_dial_draw(renderer, &d, &theme);
+        }
+        SDL_WarpMouseInWindow(window, 0, 0);
+        SDL_PumpEvents();
+    }
 
     font_shutdown();
     dss_test_teardown(window, renderer);
@@ -263,6 +414,9 @@ int main(void)
     test_slider_value_mapping();
     test_slider_outside_is_ignored();
     test_slider_snapping();
+    test_dial_vertical_adjustment();
+    test_dial_mouse_wheel();
+    test_gear_pictograms_fit();
     test_button_activation();
     test_draw_paths();
     return dss_test_result("test_ui");

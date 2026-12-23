@@ -1,5 +1,5 @@
 /*
- * Dum Spiro Spero — spirograph model: an animated hypotrochoid trace.
+ * Dum Spiro Spero — spirograph model: an animated trochoid trace.
  * See spiro.h for the contract.
  */
 #include <math.h>
@@ -18,8 +18,8 @@
 /* Trace resolution: one sample per degree of t. */
 #define SPIRO_STEP (SPIRO_TWO_PI / 360.0)
 
-/* Winding budget for non-integer (never-closing) R:r ratios. Unreachable
- * from the UI (integer-snapped sliders) — defensive only. */
+/* Winding budget for non-integer (never-closing) radii. Unreachable from the
+ * UI, whose dials are integers — defensive only. */
 #define SPIRO_FALLBACK_TEND (20.0 * SPIRO_TWO_PI)
 
 /* Adaptive speed: aim for this trace duration, clamped so short traces
@@ -55,7 +55,7 @@ void spiro_init(Spiro *spiro)
 {
     spiro->R = 100.0;
     spiro->r = 60.0;
-    spiro->d = 60.0;
+    spiro->d = 40.0;
     spiro->outer = 0;
     spiro->active_R = 0.0;
     spiro->active_r = 0.0;
@@ -71,10 +71,14 @@ void spiro_init(Spiro *spiro)
 
 void spiro_shutdown(Spiro *spiro)
 {
-    curv2d_curve_destroy((curv2d_curve_t *)spiro->curve);
+    curv2d_curve_destroy(spiro->curve);
     spiro->curve = NULL;
     spiro->has_curve = 0;
     spiro->running = 0;
+
+    free(g_sample_buffer.points);
+    g_sample_buffer.points = NULL;
+    g_sample_buffer.capacity = 0;
 }
 
 int spiro_start(Spiro *spiro)
@@ -91,16 +95,14 @@ int spiro_start(Spiro *spiro)
         params.R = spiro->R;
         params.r = spiro->r;
         params.d = spiro->d;
-        status = curv2d_epitrochoid_create(&params,
-                                           (curv2d_curve_t **)&spiro->curve);
+        status = curv2d_epitrochoid_create(&params, &spiro->curve);
     } else {
         curv2d_hypotrochoid_params_t params;
 
         params.R = spiro->R;
         params.r = spiro->r;
         params.d = spiro->d;
-        status = curv2d_hypotrochoid_create(&params,
-                                            (curv2d_curve_t **)&spiro->curve);
+        status = curv2d_hypotrochoid_create(&params, &spiro->curve);
     }
     if (status != CURV2D_OK) {
         SDL_Log("trochoid create failed: %d", (int)status);
@@ -112,8 +114,7 @@ int spiro_start(Spiro *spiro)
     spiro->active_d = spiro->d;
     spiro->active_outer = spiro->outer;
 
-    /* Exact closing period when R:r is an integer ratio; winding budget
-     * otherwise (the curve never closes). */
+    /* Exact closing period for integer radii; winding budget otherwise. */
     {
         long Ri = lround(spiro->R);
         long ri = lround(spiro->r);
@@ -172,12 +173,50 @@ void spiro_update(Spiro *spiro, double dt_seconds)
     }
 }
 
-void spiro_draw(const Spiro *spiro, SDL_Renderer *renderer, SDL_Rect canvas)
+size_t spiro_sample(const Spiro *spiro, const curv2d_point_t **points)
 {
     curv2d_sample_params_t sample;
     curv2d_status_t status;
     size_t needed = 0;
     size_t count = 0;
+
+    *points = NULL;
+    if (!spiro->has_curve) {
+        return 0;
+    }
+
+    /* BY_COUNT includes both endpoints by contract: the last sample is z(t),
+     * and the starting point again once the trace is complete. About one
+     * sample per degree of t. */
+    sample.mode = CURV2D_SAMPLE_BY_COUNT;
+    sample.t_start = 0.0;
+    sample.t_end = spiro->t;
+    sample.step = 0.0;
+    sample.count = (size_t)(spiro->t / SPIRO_STEP) + 2;
+
+    status = curv2d_sample_count(&sample, &needed);
+    if (status != CURV2D_OK || needed == 0) {
+        return 0;
+    }
+
+    sample_buffer_reserve(needed);
+    if (g_sample_buffer.capacity < needed) {
+        return 0; /* Allocation failed; skip this frame. */
+    }
+
+    status = curv2d_curve_sample(spiro->curve, &sample,
+                                 g_sample_buffer.points, needed, &count);
+    if (status != CURV2D_OK && status != CURV2D_ERR_NON_FINITE) {
+        return 0;
+    }
+    *points = g_sample_buffer.points;
+    return count;
+}
+
+void spiro_draw(const Spiro *spiro, SDL_Renderer *renderer, SDL_Rect canvas)
+{
+    const curv2d_point_t *points = NULL;
+    size_t count;
     SDL_FPoint *screen = NULL;
     double extent;
     double scale;
@@ -185,14 +224,14 @@ void spiro_draw(const Spiro *spiro, SDL_Renderer *renderer, SDL_Rect canvas)
     double cy;
     size_t i;
 
-    if (!spiro->has_curve) {
-        return;
+    if (!spiro->has_curve || canvas.w <= 0 || canvas.h <= 0) {
+        return; /* Nothing to draw, or no room beside the panel. */
     }
 
     /* World -> screen: hypotrochoid points stay within |R - r| + d and
      * epitrochoid points within (R + r) + d of the origin (triangle
-     * inequality), using the trace's OWN parameters so a live slider change
-     * never rescales the drawing. */
+     * inequality), using the trace's OWN parameters so a later change never
+     * rescales the drawing. */
     if (spiro->active_outer) {
         extent = spiro->active_R + spiro->active_r + spiro->active_d;
     } else {
@@ -206,33 +245,7 @@ void spiro_draw(const Spiro *spiro, SDL_Renderer *renderer, SDL_Rect canvas)
     cx = (double)canvas.x + (double)canvas.w / 2.0;
     cy = (double)canvas.y + (double)canvas.h / 2.0;
 
-    /* Adaptive BY_COUNT sampling: the last sample lands EXACTLY on t, so the
-     * pen tip is always the analytic point z(t) — and when the trace
-     * completes (t == t_end == the exact closing period), the line joins
-     * precisely back at its starting point. A fixed-step grid could stop
-     * one step short depending on floating-point rounding. Point spacing
-     * stays ~SPIRO_STEP (one sample per degree of t). */
-    sample.mode = CURV2D_SAMPLE_BY_COUNT;
-    sample.t_start = 0.0;
-    sample.t_end = spiro->t;
-    sample.step = 0.0;
-    sample.count = (size_t)(spiro->t / SPIRO_STEP) + 2;
-
-    status = curv2d_sample_count(&sample, &needed);
-    if (status != CURV2D_OK || needed == 0) {
-        return;
-    }
-
-    sample_buffer_reserve(needed);
-    if (g_sample_buffer.capacity < needed) {
-        return; /* Allocation failed; skip this frame. */
-    }
-
-    status = curv2d_curve_sample((const curv2d_curve_t *)spiro->curve, &sample,
-                                 g_sample_buffer.points, needed, &count);
-    if (status != CURV2D_OK && status != CURV2D_ERR_NON_FINITE) {
-        return;
-    }
+    count = spiro_sample(spiro, &points);
     if (count == 0) {
         return;
     }
@@ -242,8 +255,8 @@ void spiro_draw(const Spiro *spiro, SDL_Renderer *renderer, SDL_Rect canvas)
         return;
     }
     for (i = 0; i < count; i++) {
-        screen[i].x = (float)(cx + g_sample_buffer.points[i].x * scale);
-        screen[i].y = (float)(cy - g_sample_buffer.points[i].y * scale);
+        screen[i].x = (float)(cx + points[i].x * scale);
+        screen[i].y = (float)(cy - points[i].y * scale);
     }
 
     if (count >= 2) {

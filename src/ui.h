@@ -1,5 +1,5 @@
 /*
- * Dum Spiro Spero — sober UI widgets (buttons, sliders) on SDL2.
+ * Dum Spiro Spero — sober UI widgets (buttons, dials, sliders) on SDL2.
  *
  * Immediate-mode flavour: the application owns the widget structs, lays them
  * out each frame, forwards events to them and draws them. Hover states are
@@ -28,18 +28,14 @@ void ui_theme_default(UiTheme *theme);
 
 /* ---- Buttons ---------------------------------------------------------------- */
 
-/* Small pictogram drawn on the left of a button (SDL primitives, no assets). */
-typedef enum {
-    UI_BUTTON_ICON_NONE = 0,
-    UI_BUTTON_ICON_WHEEL_INSIDE,  /* Wheel rolling inside the fixed circle. */
-    UI_BUTTON_ICON_WHEEL_OUTSIDE  /* Wheel rolling outside the fixed circle. */
-} UiButtonIcon;
-
+/* A push button, or (is_switch) a row with its label on the left and an on/off
+ * switch on the right; a click anywhere on the row activates it. */
 typedef struct {
     const char *label;  /* Static string. */
     SDL_Rect    rect;   /* Layout, set by the application each frame. */
     int         enabled;
-    UiButtonIcon icon;  /* Optional pictogram on the left. */
+    int         is_switch;
+    int         on;     /* Switch position. */
 } UiButton;
 
 /* Returns 1 when the button is activated (left press inside, enabled). */
@@ -48,12 +44,64 @@ int ui_button_event(UiButton *button, const SDL_Event *event);
 void ui_button_draw(SDL_Renderer *renderer, const UiButton *button,
                     const UiTheme *theme);
 
-/* ---- Sliders ---------------------------------------------------------------- */
+/* ---- Dials ------------------------------------------------------------------ */
 
+/* A card with a pictogram on the left, the label under it, and a large
+ * integer on the right: drag it up/down, click it and type (Enter or a click
+ * elsewhere validates, Escape cancels), click the arrows, or use the mouse
+ * wheel over the card. A caption gives the
+ * allowed range and unit; an arrow is faded once its limit is reached.
+ * Hovering a circle/wheel card makes the wheel of its pictogram roll. */
 typedef enum {
-    UI_SLIDER_ICON_NONE = 0,
-    UI_SLIDER_ICON_PEN /* Wheel + pen dot at the current distance. */
-} UiSliderIcon;
+    UI_DIAL_ICON_RING = 0, /* Ring + wheel, the ring filled. */
+    UI_DIAL_ICON_WHEEL,    /* Ring + wheel, the wheel filled. */
+    UI_DIAL_ICON_PEN       /* The wheel with the pen inside it; the value is
+                            * the pen's distance in % of the radius. */
+} UiDialIcon;
+
+typedef struct {
+    const char *label;  /* Static string. */
+    const char *unit;   /* Static string, shown after the range. */
+    int         min;
+    int         max;
+    int         value;
+    SDL_Rect    rect;   /* Layout, set by the application each frame. */
+    UiDialIcon  icon;
+    int         wheel_outside; /* Ring/wheel pictogram: where the wheel is... */
+    int         ring_teeth;    /* ...and the two sizes, drawn to scale. */
+    int         wheel_teeth;
+    int         pen_percent;   /* Pen shown on the rolling wheel. */
+    int         locked;        /* Greyed out and not adjustable. */
+    int         dragging;      /* Internal: the number is being held. */
+    int         moved;         /* Internal: held and dragged, not clicked. */
+    int         drag_y;        /* Internal: pointer y at drag start. */
+    int         drag_value;    /* Internal: value at drag start. */
+    int         editing;       /* A value is being typed. */
+    char        typed[8];      /* Internal: digits typed so far. */
+} UiDial;
+
+/* Sets the value, clamped to [min, max]. */
+void ui_dial_set(UiDial *dial, int value);
+
+void ui_dial_event(UiDial *dial, const SDL_Event *event);
+
+/* Applies a number being typed, if any, and closes the field. */
+void ui_dial_validate(UiDial *dial);
+
+void ui_dial_draw(SDL_Renderer *renderer, const UiDial *dial,
+                  const UiTheme *theme);
+
+/* Pixels per tooth for a circle + wheel pictogram. Both radii use this one
+ * factor, so their proportion is true. No radius exceeds max_radius; when the
+ * wheel is outside, ring + wheel_weight * wheel also stays within span. */
+float ui_gear_scale(int ring_teeth, int wheel_teeth, int outside,
+                    float max_radius, float span, float wheel_weight);
+
+/* Hit areas of the arrows (exposed for layout-independent tests). */
+SDL_Rect ui_dial_up_rect(const UiDial *dial);
+SDL_Rect ui_dial_down_rect(const UiDial *dial);
+
+/* ---- Sliders ---------------------------------------------------------------- */
 
 typedef struct {
     const char *label;  /* Static string. */
@@ -64,8 +112,6 @@ typedef struct {
     int         decimals; /* Digits shown for the value (0 = integer). */
     SDL_Rect    rect;    /* Layout, set by the application each frame. */
     int         dragging; /* Internal. */
-    UiSliderIcon icon;   /* Optional illustrative diagram. */
-    double      wheel_radius; /* Pen diagram: the wheel's radius (r). */
 } UiSlider;
 
 /* Handles press/drag/release on the slider track. */

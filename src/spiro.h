@@ -1,16 +1,18 @@
 /*
- * Dum Spiro Spero — spirograph model: an animated hypotrochoid trace.
+ * Dum Spiro Spero — spirograph model: an animated hypotrochoid (wheel inside)
+ * or epitrochoid (wheel outside) trace.
  *
  * Uses only the public libcurv2d API: the curve is created from the current
  * (R, r, d) parameters on "Dessiner", then progressively revealed by advancing
- * the trace parameter t. For integer R:r ratios the exact closing period is
+ * the trace parameter t. For integer radii the exact closing period is
  * obtained via curv2d_trochoid_period_rational(); otherwise a fixed winding
- * budget is used and "Arrêter" remains available.
+ * budget is used.
  */
 #ifndef DSS_SPIRO_H
 #define DSS_SPIRO_H
 
 #include <SDL2/SDL.h>
+#include <curv2d/curve.h>
 
 typedef struct {
     /* Current spirograph parameters (driven by the UI); they apply to the
@@ -21,8 +23,8 @@ typedef struct {
     double d; /* Pen offset from the rolling circle's centre. */
     int    outer;
 
-    /* Parameters of the ACTIVE trace (frozen at start, so live slider
-     * changes never distort a drawing in progress). */
+    /* Parameters of the ACTIVE trace (frozen at start, so later changes
+     * never distort it, e.g. while it is paused). */
     double active_R;
     double active_r;
     double active_d;
@@ -30,7 +32,7 @@ typedef struct {
 
     /* Active trace. `curve` is owned by the session; NULL before the first
      * "Dessiner". */
-    void  *curve;      /* curv2d_curve_t (kept opaque to the UI layer). */
+    curv2d_curve_t *curve;
     int    has_curve;
     int    running;
     double t;         /* Trace parameter reached so far. */
@@ -56,6 +58,11 @@ int spiro_resume(Spiro *spiro);
 
 /* Advances the animation when running. */
 void spiro_update(Spiro *spiro, double dt_seconds);
+
+/* Samples the traced portion of the curve; the last point is exactly the pen
+ * position. Returns the number of points (0 if there is nothing to draw).
+ * *points stays valid until the next call or spiro_shutdown(). */
+size_t spiro_sample(const Spiro *spiro, const curv2d_point_t **points);
 
 /* Draws the traced portion of the curve, fitted into `canvas`. */
 void spiro_draw(const Spiro *spiro, SDL_Renderer *renderer, SDL_Rect canvas);
