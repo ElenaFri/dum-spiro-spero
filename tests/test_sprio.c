@@ -4,6 +4,9 @@
  */
 #include <math.h>
 
+#include <curv2d/curve.h>
+#include <curv2d/trochoid.h>
+
 #include "test_util.h"
 #include "../src/spiro.h"
 
@@ -109,6 +112,154 @@ static void test_restart_resets(void)
     spiro_shutdown(&s);
 }
 
+static void test_resume(void)
+{
+    Spiro s;
+
+    spiro_init(&s);
+    /* No trace: resume is a no-op. */
+    CHECK(spiro_resume(&s) == 0);
+
+    /* Pause then resume an incomplete trace. */
+    spiro_start(&s);
+    spiro_update(&s, 0.5);
+    spiro_stop(&s);
+    {
+        double t_frozen = s.t;
+
+        CHECK(spiro_resume(&s) == 1);
+        CHECK(s.running == 1);
+        spiro_update(&s, 0.5);
+        CHECK(s.t > t_frozen);
+
+        /* Already running: no-op. */
+        CHECK(spiro_resume(&s) == 0);
+    }
+
+    /* Completed trace: resume refused. */
+    spiro_update(&s, 1e6);
+    CHECK(s.running == 0);
+    CHECK(s.t == s.t_end);
+    CHECK(spiro_resume(&s) == 0);
+    CHECK(s.running == 0);
+    spiro_shutdown(&s);
+}
+
+static void test_active_params_frozen(void)
+{
+    Spiro s;
+
+    spiro_init(&s);
+    spiro_start(&s);
+    CHECK(s.active_R == 100.0);
+    CHECK(s.active_r == 60.0);
+    CHECK(s.active_d == 60.0);
+
+    /* Live slider changes do not affect the running trace's parameters. */
+    s.R = 150.0;
+    s.r = 33.0;
+    s.d = 12.0;
+    CHECK(s.active_R == 100.0);
+    CHECK(s.active_r == 60.0);
+    CHECK(s.active_d == 60.0);
+    spiro_shutdown(&s);
+}
+
+static void test_closes_exactly_at_period(void)
+{
+    Spiro s;
+    curv2d_point_t p_start;
+    curv2d_point_t p_end;
+    curv2d_point_t p_before;
+
+    spiro_init(&s);
+    spiro_start(&s); /* R=100, r=60: exact closing period 6*pi. */
+
+    CHECK(curv2d_curve_evaluate((const curv2d_curve_t *)s.curve, 0.0,
+                                &p_start) == CURV2D_OK);
+    CHECK(curv2d_curve_evaluate((const curv2d_curve_t *)s.curve, s.t_end,
+                                &p_end) == CURV2D_OK);
+    /* At the end of the trace, the pen is back at the starting point. */
+    CHECK_F(fabs(p_start.x - p_end.x) < 1e-9, "dx=%g", p_start.x - p_end.x);
+    CHECK_F(fabs(p_start.y - p_end.y) < 1e-9, "dy=%g", p_start.y - p_end.y);
+
+    /* One degree before the period: NOT back at the start — the trace must
+     * not stop even a step early. */
+    CHECK(curv2d_curve_evaluate((const curv2d_curve_t *)s.curve,
+                                s.t_end - TWO_PI / 360.0,
+                                &p_before) == CURV2D_OK);
+    CHECK(fabs(p_start.x - p_before.x) + fabs(p_start.y - p_before.y) > 1e-6);
+    spiro_shutdown(&s);
+}
+
+static void test_final_sample_is_the_closing_point(void)
+{
+    /* The draw path samples BY_COUNT over [0, t], so the LAST sampled vertex
+     * is exactly z(t). Replicate the mechanism at completion and verify the
+     * line joins precisely at the starting point. */
+    Spiro s;
+    curv2d_point_t pts[1200];
+    curv2d_sample_params_t sample;
+    curv2d_point_t p_start;
+    size_t count = 0;
+
+    spiro_init(&s);
+    spiro_start(&s);
+    s.t = s.t_end; /* completed trace */
+
+    sample.mode = CURV2D_SAMPLE_BY_COUNT;
+    sample.t_start = 0.0;
+    sample.t_end = s.t;
+    sample.step = 0.0;
+    sample.count = (size_t)(s.t / (TWO_PI / 360.0)) + 2;
+
+    CHECK(curv2d_curve_sample((const curv2d_curve_t *)s.curve, &sample, pts,
+                              1200, &count) == CURV2D_OK);
+    CHECK(count == sample.count);
+
+    CHECK(curv2d_curve_evaluate((const curv2d_curve_t *)s.curve, 0.0,
+                                &p_start) == CURV2D_OK);
+    CHECK_F(fabs(pts[count - 1].x - p_start.x) < 1e-9,
+            "dx=%g", pts[count - 1].x - p_start.x);
+    CHECK_F(fabs(pts[count - 1].y - p_start.y) < 1e-9,
+            "dy=%g", pts[count - 1].y - p_start.y);
+    spiro_shutdown(&s);
+}
+
+static void test_by_step_also_closes(void)
+{
+    /* libcurv2d's BY_STEP snaps span/step to an integer when near-exact
+     * (CURV2D_SAMPLE_EPS, API_DESIGN.md §7.1), so even the R=20, r=11 case —
+     * where a naive fixed grid falls a degree short — lands its last sample
+     * exactly on the closing point. Both sampling modes close; spiro_draw
+     * uses BY_COUNT for the by-contract endpoint guarantee. */
+    curv2d_hypotrochoid_params_t params = {20.0, 11.0, 60.0};
+    curv2d_curve_t *curve = NULL;
+    curv2d_sample_params_t sample;
+    curv2d_point_t pts[4200];
+    curv2d_point_t p_end;
+    curv2d_interval_t domain;
+    size_t count = 0;
+
+    CHECK(curv2d_hypotrochoid_create(&params, &curve) == CURV2D_OK);
+    CHECK(curv2d_trochoid_period_rational(20, 11, &domain, NULL) == CURV2D_OK);
+    CHECK(curv2d_curve_evaluate(curve, domain.t_max, &p_end) == CURV2D_OK);
+
+    sample.mode = CURV2D_SAMPLE_BY_STEP;
+    sample.t_start = 0.0;
+    sample.t_end = domain.t_max;
+    sample.step = TWO_PI / 360.0;
+    sample.count = 0;
+    CHECK(curv2d_curve_sample(curve, &sample, pts, 4200, &count) == CURV2D_OK);
+    CHECK(count >= 2);
+    CHECK_F(fabs(pts[count - 1].x - p_end.x) + fabs(pts[count - 1].y - p_end.y)
+                 < 1e-9,
+            "ecart=%.3g",
+            fabs(pts[count - 1].x - p_end.x) + fabs(pts[count - 1].y - p_end.y));
+
+    curv2d_curve_destroy(curve);
+}
+
 static void test_draw_paths(void)
 {
     SDL_Window *window = NULL;
@@ -150,6 +301,11 @@ int main(void)
     test_update_advances_and_completes();
     test_update_ignored_when_not_running();
     test_restart_resets();
+    test_resume();
+    test_active_params_frozen();
+    test_closes_exactly_at_period();
+    test_final_sample_is_the_closing_point();
+    test_by_step_also_closes();
     test_draw_paths();
     return dss_test_result("test_sprio");
 }

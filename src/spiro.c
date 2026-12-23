@@ -48,6 +48,9 @@ void spiro_init(Spiro *spiro)
     spiro->R = 100.0;
     spiro->r = 60.0;
     spiro->d = 60.0;
+    spiro->active_R = 0.0;
+    spiro->active_r = 0.0;
+    spiro->active_d = 0.0;
     spiro->curve = NULL;
     spiro->has_curve = 0;
     spiro->running = 0;
@@ -81,6 +84,9 @@ int spiro_start(Spiro *spiro)
         return -1;
     }
     spiro->has_curve = 1;
+    spiro->active_R = spiro->R;
+    spiro->active_r = spiro->r;
+    spiro->active_d = spiro->d;
 
     /* Exact closing period when R:r is an integer ratio; winding budget
      * otherwise (the curve never closes). */
@@ -107,6 +113,15 @@ int spiro_start(Spiro *spiro)
 void spiro_stop(Spiro *spiro)
 {
     spiro->running = 0;
+}
+
+int spiro_resume(Spiro *spiro)
+{
+    if (spiro->has_curve && !spiro->running && spiro->t < spiro->t_end) {
+        spiro->running = 1;
+        return 1;
+    }
+    return 0;
 }
 
 void spiro_update(Spiro *spiro, double dt_seconds)
@@ -139,8 +154,9 @@ void spiro_draw(const Spiro *spiro, SDL_Renderer *renderer, SDL_Rect canvas)
     }
 
     /* World -> screen: hypotrochoid points stay within |R - r| + d of the
-     * origin (triangle inequality). */
-    extent = fabs(spiro->R - spiro->r) + spiro->d;
+     * origin (triangle inequality), using the trace's OWN parameters so a
+     * live slider change never rescales the drawing. */
+    extent = fabs(spiro->active_R - spiro->active_r) + spiro->active_d;
     if (extent < 1e-6) {
         extent = 1e-6; /* Degenerate curve (a point); avoid a huge scale. */
     }
@@ -149,11 +165,17 @@ void spiro_draw(const Spiro *spiro, SDL_Renderer *renderer, SDL_Rect canvas)
     cx = (double)canvas.x + (double)canvas.w / 2.0;
     cy = (double)canvas.y + (double)canvas.h / 2.0;
 
-    sample.mode = CURV2D_SAMPLE_BY_STEP;
+    /* Adaptive BY_COUNT sampling: the last sample lands EXACTLY on t, so the
+     * pen tip is always the analytic point z(t) — and when the trace
+     * completes (t == t_end == the exact closing period), the line joins
+     * precisely back at its starting point. A fixed-step grid could stop
+     * one step short depending on floating-point rounding. Point spacing
+     * stays ~SPIRO_STEP (one sample per degree of t). */
+    sample.mode = CURV2D_SAMPLE_BY_COUNT;
     sample.t_start = 0.0;
     sample.t_end = spiro->t;
-    sample.step = SPIRO_STEP;
-    sample.count = 0;
+    sample.step = 0.0;
+    sample.count = (size_t)(spiro->t / SPIRO_STEP) + 2;
 
     status = curv2d_sample_count(&sample, &needed);
     if (status != CURV2D_OK || needed == 0) {

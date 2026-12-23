@@ -13,10 +13,17 @@
 #include <SDL2/SDL.h>
 
 typedef struct {
-    /* Current spirograph parameters (driven by the UI sliders). */
+    /* Current spirograph parameters (driven by the UI sliders); they apply
+     * to the NEXT "Dessiner". */
     double R; /* Fixed-circle radius. */
     double r; /* Rolling-circle radius. */
     double d; /* Pen offset from the rolling circle's centre. */
+
+    /* Parameters of the ACTIVE trace (frozen at start, so live slider
+     * changes never distort a drawing in progress). */
+    double active_R;
+    double active_r;
+    double active_d;
 
     /* Active trace. `curve` is owned by the session; NULL before the first
      * "Dessiner". */
@@ -39,6 +46,10 @@ int spiro_start(Spiro *spiro);
 
 /* Freezes the current trace (the drawn part stays). */
 void spiro_stop(Spiro *spiro);
+
+/* Resumes a paused, incomplete trace. Returns 1 when the trace was actually
+ * resumed, 0 otherwise (no trace, already running, or complete). */
+int spiro_resume(Spiro *spiro);
 
 /* Advances the animation when running. */
 void spiro_update(Spiro *spiro, double dt_seconds);

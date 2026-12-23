@@ -65,10 +65,11 @@ static void test_draw_stop_workflow(void)
     app_init(&app, window, renderer);
     app_layout(&app);
 
-    /* Initially idle: no trace, Arr\u00eater disabled. */
+    /* Initially idle: no trace, the toggle button is disabled. */
     CHECK(app.spiro.running == 0);
+    CHECK(app.button_stop.enabled == 0);
 
-    /* Clicking Arr\u00eater while idle does nothing. */
+    /* Clicking the toggle while idle does nothing. */
     click(&app, &app.button_stop.rect);
     CHECK(app.spiro.running == 0);
 
@@ -77,19 +78,36 @@ static void test_draw_stop_workflow(void)
     CHECK(app.spiro.running == 1);
     CHECK(app.spiro.has_curve == 1);
 
-    /* A frame updates the UI state (Arr\u00eater becomes enabled) and renders. */
+    /* A frame updates the toggle state (Arr\u00eater, enabled). */
     app_frame(&app);
     CHECK(app.button_stop.enabled == 1);
+    CHECK(SDL_strcmp(app.button_stop.label, "Arr\u00eater") == 0);
 
-    /* Arr\u00eater freezes the trace. */
+    /* The toggle freezes the trace and becomes Reprendre. */
     click(&app, &app.button_stop.rect);
     CHECK(app.spiro.running == 0);
+    app_frame(&app);
+    CHECK(SDL_strcmp(app.button_stop.label, "Reprendre") == 0);
+    CHECK(app.button_stop.enabled == 1);
+
+    /* And resumes it. */
+    click(&app, &app.button_stop.rect);
+    CHECK(app.spiro.running == 1);
+    app_frame(&app);
+    CHECK(SDL_strcmp(app.button_stop.label, "Arr\u00eater") == 0);
+
+    /* Completing the trace disables the toggle. */
+    spiro_update(&app.spiro, 1e6);
+    CHECK(app.spiro.running == 0);
+    app_frame(&app);
+    CHECK(app.button_stop.enabled == 0);
 
     /* Dessiner restarts from scratch with the current parameters. */
     app.slider_R.value = 150.0;
     click(&app, &app.button_draw.rect); /* also syncs params */
     CHECK(app.spiro.running == 1);
     CHECK(app.spiro.R == 150.0);
+    CHECK(app.spiro.active_R == 150.0);
 
     app_dispose(&app);
     font_shutdown();

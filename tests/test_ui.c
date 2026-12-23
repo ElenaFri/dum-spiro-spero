@@ -2,6 +2,8 @@
  * Widget tests: slider value mapping and drag behaviour, button activation
  * (enabled/disabled, inside/outside), and the draw paths.
  */
+#include <math.h>
+
 #include "test_util.h"
 #include "../src/font.h"
 #include "../src/ui.h"
@@ -91,6 +93,38 @@ static void test_slider_outside_is_ignored(void)
     send_mouse_down(&s, 500, 500);
     CHECK(s.dragging == 0);
     CHECK(s.value == 50.0);
+}
+
+static void test_slider_snapping(void)
+{
+    UiSlider s;
+
+    SDL_memset(&s, 0, sizeof(s));
+    s.label = "test";
+    s.min = 0.0;
+    s.max = 100.0;
+    s.value = 50.0;
+    s.step = 1.0; /* Integer snapping. */
+    s.rect.x = 0;
+    s.rect.y = 0;
+    s.rect.w = 200;
+    s.rect.h = 64;
+
+    send_mouse_down(&s, 37, 60);
+    /* Any position lands on an integer value (snapped). */
+    CHECK(s.value == floor(s.value));
+    CHECK(s.value >= 0.0 && s.value <= 100.0);
+
+    /* Any drag lands on an integer value. */
+    send_mouse_motion(&s, 143, 60);
+    CHECK(s.value == floor(s.value));
+    CHECK(s.value >= 0.0 && s.value <= 100.0);
+
+    /* Edge clamping still applies after snapping. */
+    send_mouse_motion(&s, 5000, 60);
+    CHECK(s.value == 100.0);
+    send_mouse_motion(&s, -5000, 60);
+    CHECK(s.value == 0.0);
 }
 
 static void test_button_activation(void)
@@ -189,6 +223,7 @@ int main(void)
 {
     test_slider_value_mapping();
     test_slider_outside_is_ignored();
+    test_slider_snapping();
     test_button_activation();
     test_draw_paths();
     return dss_test_result("test_ui");

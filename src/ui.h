@@ -47,6 +47,7 @@ typedef struct {
     double      min;
     double      max;
     double      value;
+    double      step;    /* Snap granularity; 0 = continuous. */
     SDL_Rect    rect;    /* Layout, set by the application each frame. */
     int         dragging; /* Internal. */
 } UiSlider;

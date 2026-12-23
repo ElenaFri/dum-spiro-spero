@@ -34,16 +34,19 @@ void app_init(App *app, SDL_Window *window, SDL_Renderer *renderer)
     app->slider_R.min = 20.0;
     app->slider_R.max = 200.0;
     app->slider_R.value = 100.0;
+    app->slider_R.step = 1.0; /* Integer radii: R:r stays rational, every curve closes. */
 
     app->slider_r.label = "Rayon roulant r";
     app->slider_r.min = 5.0;
     app->slider_r.max = 100.0;
     app->slider_r.value = 60.0;
+    app->slider_r.step = 1.0;
 
     app->slider_d.label = "Distance du stylo d";
     app->slider_d.min = 0.0;
     app->slider_d.max = 200.0;
     app->slider_d.value = 60.0;
+    app->slider_d.step = 1.0;
 
     app->button_draw.label = "Dessiner";
     app->button_draw.enabled = 1;
@@ -119,7 +122,12 @@ void app_handle_event(App *app, const SDL_Event *event)
         spiro_start(&app->spiro);
     }
     if (ui_button_event(&app->button_stop, event)) {
-        spiro_stop(&app->spiro);
+        /* Toggle: freeze while drawing, resume while paused. */
+        if (app->spiro.running) {
+            spiro_stop(&app->spiro);
+        } else {
+            spiro_resume(&app->spiro);
+        }
     }
 
     /* Parameter changes take effect on the next "Dessiner". */
@@ -154,8 +162,11 @@ void app_frame(void *arg)
         app->running = SDL_FALSE;
     }
 
-    /* "Arr\u00eater" is only active while a trace is running. */
-    app->button_stop.enabled = app->spiro.running;
+    /* The second button toggles Arr\u00eater / Reprendre; it is only active
+     * while an incomplete trace exists. */
+    app->button_stop.enabled =
+        app->spiro.has_curve && app->spiro.t < app->spiro.t_end;
+    app->button_stop.label = app->spiro.running ? "Arr\u00eater" : "Reprendre";
 
     spiro_update(&app->spiro, dt);
 

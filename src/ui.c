@@ -114,6 +114,7 @@ static void slider_set_value_from_x(UiSlider *slider, int x)
 {
     SDL_Rect track = slider_track_rect(slider);
     double frac;
+    double value;
 
     if (track.w <= 1) {
         return;
@@ -125,7 +126,22 @@ static void slider_set_value_from_x(UiSlider *slider, int x)
     if (frac > 1.0) {
         frac = 1.0;
     }
-    slider->value = slider->min + frac * (slider->max - slider->min);
+    value = slider->min + frac * (slider->max - slider->min);
+
+    /* Optional snapping (e.g. integer radii, so R:r stays rational and
+     * every spirograph curve closes at its exact period). */
+    if (slider->step > 0.0) {
+        value = slider->min +
+                floor((value - slider->min) / slider->step + 0.5) * slider->step;
+    }
+
+    if (value < slider->min) {
+        value = slider->min;
+    }
+    if (value > slider->max) {
+        value = slider->max;
+    }
+    slider->value = value;
 }
 
 void ui_slider_event(UiSlider *slider, const SDL_Event *event)
