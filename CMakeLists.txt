@@ -49,12 +49,18 @@ endif()
 add_library(dss_core STATIC
     src/app.c
     src/font.c
+    src/scene.c
     src/spiro.c
     src/ui.c)
 
-# Bundle the UI assets (font) into the build directory: the WASM build packs
-# them into the virtual filesystem, the native app loads them from disk.
-file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/assets DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+# Bundle the assets (font, pictures) into the build directory: the WASM build
+# packs them into the virtual filesystem, the native app loads them from disk.
+# configure_file() makes a modified asset be copied again by the next build.
+file(GLOB_RECURSE DSS_ASSETS CONFIGURE_DEPENDS
+     RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} assets/*)
+foreach(asset IN LISTS DSS_ASSETS)
+    configure_file(${asset} ${asset} COPYONLY)
+endforeach()
 
 target_link_libraries(dss_core PUBLIC curv2d::curv2d)
 target_compile_options(dss_core PRIVATE ${DSS_WARNING_FLAGS})
@@ -74,22 +80,30 @@ if(DSS_ENABLE_COVERAGE)
 endif()
 
 if(EMSCRIPTEN)
-    # SDL2 and SDL2_ttf are provided by the Emscripten ports system
-    # (-sUSE_SDL=2 / -sUSE_SDL_TTF=2): they are downloaded and compiled to
-    # WebAssembly automatically on first build. The bundled font is packed
-    # into the virtual filesystem via --preload-file.
+    # SDL2, SDL2_ttf and SDL2_image are provided by the Emscripten ports
+    # system (-sUSE_SDL...=2): they are downloaded and compiled to
+    # WebAssembly automatically on first build. The bundled font and pictures
+    # are packed into the virtual filesystem via --preload-file.
     # PUBLIC: the port flags must also reach main.c at compile time
     # (emcc exposes the port headers through -sUSE_SDL=2/-sUSE_SDL_TTF=2).
-    target_compile_options(dss_core PUBLIC -sUSE_SDL=2 -sUSE_SDL_TTF=2)
+    target_compile_options(dss_core PUBLIC -sUSE_SDL=2 -sUSE_SDL_TTF=2
+        -sUSE_SDL_IMAGE=2 -sSDL2_IMAGE_FORMATS=png,jpg)
     target_compile_definitions(dss_core PRIVATE
-        DSS_FONT_PATH="assets/fonts/OpenSans-Regular.ttf")
+        DSS_FONT_PATH="assets/fonts/OpenSans-Regular.ttf"
+        DSS_ASSET_DIR="assets")
     target_link_options(dum-spiro-spero PRIVATE
         -sUSE_SDL=2
         -sUSE_SDL_TTF=2
+        -sUSE_SDL_IMAGE=2
+        -sSDL2_IMAGE_FORMATS=png,jpg
         -sALLOW_MEMORY_GROWTH=1
         --shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html
-        "SHELL:--preload-file assets/fonts")
-    # Re-emit the page when the shell or favicon changes.
+        "SHELL:--preload-file assets")
+    # Re-emit the page when the shell, the favicon or an asset changes.
+    list(TRANSFORM DSS_ASSETS PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/"
+         OUTPUT_VARIABLE DSS_ASSET_PATHS)
+    set_property(TARGET dum-spiro-spero APPEND PROPERTY LINK_DEPENDS
+        ${DSS_ASSET_PATHS})
     set_property(TARGET dum-spiro-spero APPEND PROPERTY
         LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html"
                     "${CMAKE_CURRENT_SOURCE_DIR}/web/favicon.svg")
@@ -121,9 +135,21 @@ else()
         target_link_libraries(dss_core PUBLIC PkgConfig::SDL2_ttf)
     endif()
 
-    # The font is loaded from the build tree (works from any CWD).
+    find_package(SDL2_image CONFIG QUIET)
+    if(SDL2_image_FOUND)
+        target_link_libraries(dss_core PUBLIC SDL2_image::SDL2_image)
+    else()
+        if(NOT PkgConfig_FOUND)
+            find_package(PkgConfig REQUIRED)
+        endif()
+        pkg_check_modules(SDL2_image REQUIRED IMPORTED_TARGET SDL2_image)
+        target_link_libraries(dss_core PUBLIC PkgConfig::SDL2_image)
+    endif()
+
+    # Assets are loaded from the build tree (works from any CWD).
     target_compile_definitions(dss_core PRIVATE
-        DSS_FONT_PATH="${CMAKE_CURRENT_BINARY_DIR}/assets/fonts/OpenSans-Regular.ttf")
+        DSS_FONT_PATH="${CMAKE_CURRENT_BINARY_DIR}/assets/fonts/OpenSans-Regular.ttf"
+        DSS_ASSET_DIR="${CMAKE_CURRENT_BINARY_DIR}/assets")
 endif()
 
 # ---- Tests (native only) ------------------------------------------------------

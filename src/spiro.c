@@ -29,9 +29,6 @@
 #define SPIRO_SPEED_MIN 1.5
 #define SPIRO_SPEED_MAX 20.0
 
-/* Screen-space margin around the curve, as a fraction of the canvas. */
-#define SPIRO_FIT_MARGIN 0.90
-
 typedef struct {
     curv2d_point_t *points;
     size_t          capacity; /* In points. */
@@ -179,6 +176,8 @@ size_t spiro_sample(const Spiro *spiro, const curv2d_point_t **points)
     curv2d_status_t status;
     size_t needed = 0;
     size_t count = 0;
+    double spin;
+    double density;
 
     *points = NULL;
     if (!spiro->has_curve) {
@@ -186,13 +185,17 @@ size_t spiro_sample(const Spiro *spiro, const curv2d_point_t **points)
     }
 
     /* BY_COUNT includes both endpoints by contract: the last sample is z(t),
-     * and the starting point again once the trace is complete. About one
-     * sample per degree of t. */
+     * and the starting point again once the trace is complete. One sample per
+     * degree of t, more when the small wheel spins much faster than that. */
     sample.mode = CURV2D_SAMPLE_BY_COUNT;
     sample.t_start = 0.0;
     sample.t_end = spiro->t;
     sample.step = 0.0;
-    sample.count = (size_t)(spiro->t / SPIRO_STEP) + 2;
+    spin = (spiro->active_outer ? spiro->active_R + spiro->active_r
+                                : fabs(spiro->active_R - spiro->active_r)) /
+           spiro->active_r;
+    density = SDL_max(1.0, ceil(spin / 8.0));
+    sample.count = (size_t)(spiro->t * density / SPIRO_STEP) + 2;
 
     status = curv2d_sample_count(&sample, &needed);
     if (status != CURV2D_OK || needed == 0) {
@@ -213,66 +216,15 @@ size_t spiro_sample(const Spiro *spiro, const curv2d_point_t **points)
     return count;
 }
 
-void spiro_draw(const Spiro *spiro, SDL_Renderer *renderer, SDL_Rect canvas)
+double spiro_extent(const Spiro *spiro)
 {
-    const curv2d_point_t *points = NULL;
-    size_t count;
-    SDL_FPoint *screen = NULL;
-    double extent;
-    double scale;
-    double cx;
-    double cy;
-    size_t i;
+    /* Triangle inequality: a hypotrochoid stays within |R - r| + d of the
+     * origin, an epitrochoid within R + r + d. Uses the trace's OWN
+     * parameters, so a later change never rescales the drawing. */
+    double extent =
+        spiro->active_outer
+            ? spiro->active_R + spiro->active_r + spiro->active_d
+            : fabs(spiro->active_R - spiro->active_r) + spiro->active_d;
 
-    if (!spiro->has_curve || canvas.w <= 0 || canvas.h <= 0) {
-        return; /* Nothing to draw, or no room beside the panel. */
-    }
-
-    /* World -> screen: hypotrochoid points stay within |R - r| + d and
-     * epitrochoid points within (R + r) + d of the origin (triangle
-     * inequality), using the trace's OWN parameters so a later change never
-     * rescales the drawing. */
-    if (spiro->active_outer) {
-        extent = spiro->active_R + spiro->active_r + spiro->active_d;
-    } else {
-        extent = fabs(spiro->active_R - spiro->active_r) + spiro->active_d;
-    }
-    if (extent < 1e-6) {
-        extent = 1e-6; /* Degenerate curve (a point); avoid a huge scale. */
-    }
-    scale = SPIRO_FIT_MARGIN * 0.5 *
-            (double)(canvas.w < canvas.h ? canvas.w : canvas.h) / extent;
-    cx = (double)canvas.x + (double)canvas.w / 2.0;
-    cy = (double)canvas.y + (double)canvas.h / 2.0;
-
-    count = spiro_sample(spiro, &points);
-    if (count == 0) {
-        return;
-    }
-
-    screen = (SDL_FPoint *)malloc(count * sizeof(SDL_FPoint));
-    if (screen == NULL) {
-        return;
-    }
-    for (i = 0; i < count; i++) {
-        screen[i].x = (float)(cx + points[i].x * scale);
-        screen[i].y = (float)(cy - points[i].y * scale);
-    }
-
-    if (count >= 2) {
-        SDL_RenderDrawLinesF(renderer, screen, (int)count);
-    }
-
-    /* Pen position (graphics polish comes later). */
-    {
-        SDL_FRect pen;
-
-        pen.w = 5.0f;
-        pen.h = 5.0f;
-        pen.x = screen[count - 1].x - 2.5f;
-        pen.y = screen[count - 1].y - 2.5f;
-        SDL_RenderFillRectF(renderer, &pen);
-    }
-
-    free(screen);
+    return SDL_max(extent, 1e-6); /* a point: avoid a huge scale */
 }

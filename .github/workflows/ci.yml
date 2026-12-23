@@ -44,7 +44,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build libsdl2-dev libsdl2-ttf-dev
+            cmake ninja-build libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev
       - name: Configure
         run: >
           cmake -S dum-spiro-spero -B dum-spiro-spero/build -G Ninja
@@ -122,7 +122,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build libsdl2-dev libsdl2-ttf-dev gcovr
+            cmake ninja-build libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev gcovr
       - name: Configure (coverage, GCC)
         run: >
           cmake -S dum-spiro-spero -B dum-spiro-spero/build-cov -G Ninja

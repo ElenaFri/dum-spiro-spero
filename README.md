@@ -15,13 +15,14 @@ Powered by [libcurv2d](https://github.com/ElenaFri/libcurv2d), its underlying C 
 - Each value can be typed (click the number, then *Enter*), dragged up or down, stepped with the arrows or the mouse wheel. It never goes past its limits.
 - The pictograms show the circle and the wheel to scale; hovering their card makes the wheel roll.
 - A switch moves the wheel inside or outside the circle.
+- The curve is drawn in blue ballpoint on a sheet of paper lying on a wooden table; before and after a drawing the pen rests beside the sheet (photographs, see `assets/images/CREDITS.md`; the pen is by RostroMofi, CC BY-SA 4.0).
 - Animated drawing with *Dessiner*, *Arrêter* / *Reprendre* and a live speed slider. The speed follows the length of the curve until you set it yourself. Shape settings are locked while the pen is moving.
 
 ## Technology
 
 - **C17** (application and graphical interface)
 - **libcurv2d** (parametric curve generation and evaluation)
-- **SDL2** and **SDL2_ttf** (window, input, 2D rendering and text)
+- **SDL2**, **SDL2_ttf** and **SDL2_image** (window, input, 2D rendering, text and pictures)
 - **Emscripten / WebAssembly** (browser deployment)
 
 The bundled font, Open Sans (`assets/fonts/`), is distributed under the SIL Open Font License 1.1.
@@ -32,11 +33,11 @@ The application uses CMake (>= 3.16; >= 3.20 for the `ctest --test-dir` commands
 
 ### Native build (Linux)
 
-Requires the SDL2 and SDL2_ttf development files:
+Requires the SDL2, SDL2_ttf and SDL2_image development files:
 
 ```sh
-sudo zypper install sdl2-compat-devel SDL2_ttf-devel   # openSUSE Tumbleweed
-sudo apt-get install libsdl2-dev libsdl2-ttf-dev       # Debian / Ubuntu
+sudo zypper install sdl2-compat-devel SDL2_ttf-devel SDL2_image-devel    # openSUSE Tumbleweed
+sudo apt-get install libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev       # Debian / Ubuntu
 ```
 
 Then:
@@ -59,13 +60,20 @@ cd extern/sdl2-native
 repo=https://download.opensuse.org/tumbleweed/repo/oss/x86_64
 curl -fLO $repo/sdl2-compat-devel-2.32.76-1.1.x86_64.rpm
 curl -fLO $repo/SDL2_ttf-devel-2.24.0-4.6.x86_64.rpm
+curl -fLO $repo/SDL2_image-devel-2.8.12-2.1.x86_64.rpm
 for rpm in *.rpm; do rpm2cpio "$rpm" | cpio -idm; done
 ln -sfn /usr/lib64/libSDL2-2.0.so.0 usr/lib64/libSDL2-2.0.so.0
 ln -sfn /usr/lib64/libSDL2-2.0.so.0 usr/lib64/libSDL2-2.0.so.0.3200.76
 ln -sfn /usr/lib64/libSDL2_ttf-2.0.so.0 usr/lib64/libSDL2_ttf-2.0.so.0.2400.0
-# The SDL2_ttf CMake config hardcodes /usr: point it at the local prefix.
+ln -sfn /usr/lib64/libSDL2_image-2.0.so.0 usr/lib64/libSDL2_image-2.0.so.0
+ln -sfn /usr/lib64/libSDL2_image-2.0.so.0 usr/lib64/libSDL2_image-2.0.so.0.800.12
+# The SDL2_ttf and SDL2_image CMake configs hardcode /usr: use the prefix.
 sed -i -E 's#^set\((exec_prefix|bindir|includedir|libdir) "/usr#set(\1 "${prefix}#' \
-    usr/lib64/cmake/SDL2_ttf/sdl2_ttf-config.cmake
+    usr/lib64/cmake/SDL2_ttf/sdl2_ttf-config.cmake \
+    usr/lib64/cmake/SDL2_image/sdl2_image-config.cmake
+# SDL2_image lists libraries only needed for static linking: drop them.
+sed -i 's#^set(_sdl2image_extra_static_libraries .*)$#set(_sdl2image_extra_static_libraries "")#' \
+    usr/lib64/cmake/SDL2_image/sdl2_image-config.cmake
 cd ../..
 cmake -S . -B build-native -DCMAKE_PREFIX_PATH="$PWD/extern/sdl2-native/usr"
 cmake --build build-native
@@ -73,7 +81,7 @@ cmake --build build-native
 
 ### WebAssembly build (Emscripten)
 
-Requires the Emscripten SDK (`emcmake` on `PATH`; CI uses 7.0.5). SDL2 and SDL2_ttf come from the Emscripten ports, downloaded and compiled on first build:
+Requires the Emscripten SDK (`emcmake` on `PATH`; CI uses 7.0.5). SDL2, SDL2_ttf and SDL2_image come from the Emscripten ports, downloaded and compiled on first build:
 
 ```sh
 emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release
@@ -81,13 +89,13 @@ cmake --build build-wasm
 python3 -m http.server -d build-wasm 8000
 ```
 
-Then open <http://localhost:8000/dum-spiro-spero.html>. The build produces the `.html`, `.js`, `.wasm` and `.data` (font) files, plus the favicon.
+Then open <http://localhost:8000/dum-spiro-spero.html>. The build produces the `.html`, `.js`, `.wasm` and `.data` (font and pictures) files, plus the favicon.
 
 ## Tests
 
 The test suite (native only) runs headlessly with SDL's dummy video driver:
 
-- unit tests per module: `test_spiro` (trace, closing period, sampled points), `test_ui` (dials, slider, buttons), `test_font` (text cache);
+- unit tests per module: `test_spiro` (trace, closing period, sampled points), `test_scene` (rendered pixels: wood, paper, ink), `test_ui` (dials, slider, buttons), `test_font` (text cache);
 - integration tests: `test_app` drives the application with synthetic SDL events (layout, limits, drawing workflow, speed, locking, quit paths);
 - smoke test: the real executable, which exits by itself.
 

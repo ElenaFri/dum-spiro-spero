@@ -83,6 +83,44 @@ static void test_layout_invariants(void)
     dss_test_teardown(window, renderer);
 }
 
+/* The panel is translucent: the table's grain shows through it. */
+static void test_wood_shows_through_the_panel(void)
+{
+    App app;
+    SDL_Window *window = NULL;
+    SDL_Renderer *renderer = NULL;
+    Uint32 pixel = 0;
+    Uint32 first = 0;
+    int differing = 0;
+
+    if (dss_test_setup(&window, &renderer) != 0) {
+        dss_test_failures++;
+        return;
+    }
+    CHECK(font_init(renderer) == 0);
+    app_init(&app, window, renderer);
+    app_frame(&app);
+
+    for (int y = 40; y < 500; y += 7) { /* the panel's left margin */
+        SDL_Rect one = {6, y, 1, 1};
+
+        CHECK(SDL_RenderReadPixels(renderer, &one, SDL_PIXELFORMAT_ARGB8888,
+                                   &pixel, sizeof(pixel)) == 0);
+        if (y == 40) {
+            first = pixel;
+        }
+        differing += pixel != first;
+        /* Still a dark brown, whatever lies under it. */
+        CHECK(((pixel >> 16) & 0xff) < 100);
+        CHECK(((pixel >> 16) & 0xff) >= (pixel & 0xff));
+    }
+    CHECK_F(differing > 20, "%d", differing);
+
+    app_dispose(&app);
+    font_shutdown();
+    dss_test_teardown(window, renderer);
+}
+
 static void test_draw_stop_workflow(void)
 {
     App app;
@@ -576,6 +614,7 @@ static void test_settings_locked_while_drawing(void)
 int main(void)
 {
     test_layout_invariants();
+    test_wood_shows_through_the_panel();
     test_draw_stop_workflow();
     test_wheel_fits_inside_ring();
     test_wheel_inside_outside_modes();

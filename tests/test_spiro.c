@@ -1,6 +1,6 @@
 /*
  * Spirograph model tests: state machine, closing period, degenerate cases,
- * and the draw path against a headless renderer.
+ * and the sampled points.
  */
 #include <math.h>
 
@@ -258,9 +258,6 @@ static void test_epitrochoid_mode(void)
 
 static void test_extreme_configurations(void)
 {
-    SDL_Window *window = NULL;
-    SDL_Renderer *renderer = NULL;
-    SDL_Rect canvas = {300, 0, 500, 600};
     Spiro s;
 
     spiro_init(&s);
@@ -299,53 +296,38 @@ static void test_extreme_configurations(void)
     CHECK_F(fabs(s.t_end - 5.0 * TWO_PI) < 1e-9, "t_end=%f", s.t_end);
     spiro_shutdown(&s);
 
-    /* The big trace needs a renderer for the draw path. */
-    if (dss_test_setup(&window, &renderer) != 0) {
-        dss_test_failures++;
-        return;
-    }
+    /* The longest trace the UI allows (100 windings) samples entirely. */
     spiro_init(&s);
-    s.R = 101.0; /* coprime with 100: 100 windings */
+    s.R = 101.0; /* coprime with 100 */
     s.r = 100.0;
     s.d = 99.0;
     CHECK(spiro_start(&s) == 0);
     spiro_update(&s, 1e6);
-    spiro_draw(&s, renderer, canvas); /* 36k points: must not fail */
-    spiro_shutdown(&s);
+    {
+        const curv2d_point_t *points = NULL;
 
-    dss_test_teardown(window, renderer);
+        CHECK(spiro_sample(&s, &points) > 36000);
+    }
+    CHECK(spiro_extent(&s) == 100.0);
+    s.active_outer = 1;
+    CHECK(spiro_extent(&s) == 300.0);
+    spiro_shutdown(&s);
 }
 
-static void test_draw_paths(void)
+static void test_fast_wheel_is_sampled_densely(void)
 {
-    SDL_Window *window = NULL;
-    SDL_Renderer *renderer = NULL;
-    SDL_Rect canvas = {300, 0, 500, 600};
+    /* R=200, r=5: the wheel turns 39 times faster than t, so one sample per
+     * degree would show as a polygon. */
     Spiro s;
-
-    if (dss_test_setup(&window, &renderer) != 0) {
-        dss_test_failures++;
-        return;
-    }
+    const curv2d_point_t *points = NULL;
 
     spiro_init(&s);
-    /* No curve yet: early return, no crash. */
-    spiro_draw(&s, renderer, canvas);
-
-    /* Regular trace. */
-    spiro_start(&s);
-    spiro_update(&s, 1.0);
-    spiro_draw(&s, renderer, canvas);
-
-    /* Degenerate extent (R == r, d == 0): the point curve still draws. */
-    s.R = 50.0;
-    s.r = 50.0;
-    s.d = 0.0;
-    spiro_start(&s);
-    spiro_draw(&s, renderer, canvas);
-
+    s.R = 200.0;
+    s.r = 5.0;
+    CHECK(spiro_start(&s) == 0);
+    spiro_update(&s, 1e6);
+    CHECK(spiro_sample(&s, &points) == 5 * 360 + 2);
     spiro_shutdown(&s);
-    dss_test_teardown(window, renderer);
 }
 
 int main(void)
@@ -363,6 +345,6 @@ int main(void)
     test_extreme_configurations();
     test_closes_exactly_at_period();
     test_drawn_line_ends_where_it_started();
-    test_draw_paths();
+    test_fast_wheel_is_sampled_densely();
     return dss_test_result("test_spiro");
 }

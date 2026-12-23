@@ -13,6 +13,7 @@
 #define UI_TWO_PI 6.28318530717958647692
 
 #define SLIDER_TRACK_H 10
+#define SLIDER_PAD 10 /* inside the slider's card */
 #define SLIDER_HANDLE_W 10
 #define SLIDER_HANDLE_H 20
 
@@ -39,15 +40,16 @@
 
 void ui_theme_default(UiTheme *t)
 {
-    t->bg.r = 16;  t->bg.g = 18;  t->bg.b = 26;  t->bg.a = 255;   /* #10121a */
-    t->panel.r = 22; t->panel.g = 26; t->panel.b = 36; t->panel.a = 255; /* #161a24 */
-    t->border.r = 35; t->border.g = 42; t->border.b = 56; t->border.a = 255; /* #232a38 */
-    t->text.r = 214; t->text.g = 218; t->text.b = 227; t->text.a = 255;  /* #d6dae3 */
-    t->dim.r = 138;  t->dim.g = 147;  t->dim.b = 163; t->dim.a = 255;   /* #8a93a3 */
-    t->widget.r = 36; t->widget.g = 41; t->widget.b = 56; t->widget.a = 255; /* #242938 */
-    t->hover.r = 44; t->hover.g = 51;  t->hover.b = 68; t->hover.a = 255; /* #2c3344 */
-    t->accent.r = 255; t->accent.g = 179; t->accent.b = 0; t->accent.a = 255; /* #ffb300 */
-    t->curve.r = 255; t->curve.g = 179; t->curve.b = 0; t->curve.a = 255;
+    t->panel = (SDL_Color){48, 31, 20, 208};
+    t->border = (SDL_Color){94, 68, 48, 255};
+    t->title = (SDL_Color){244, 237, 223, 255};
+    t->widget = (SDL_Color){243, 239, 230, 255};
+    t->hover = (SDL_Color){255, 253, 247, 255};
+    t->text = (SDL_Color){22, 34, 92, 255};
+    t->dim = (SDL_Color){112, 100, 88, 255};
+    t->faint = (SDL_Color){206, 198, 184, 255};
+    t->accent = (SDL_Color){34, 60, 150, 255};
+    t->on_accent = (SDL_Color){250, 247, 238, 255};
 }
 
 static int point_in_rect(int x, int y, const SDL_Rect *rect)
@@ -132,12 +134,10 @@ static void button_draw_switch(SDL_Renderer *renderer, const UiButton *button,
                          SWITCH_W);
     float right = left + SWITCH_W;
     float cy = (float)button->rect.y + (float)button->rect.h / 2.0f;
-    /* Grey when off and dark when disabled, so the track always stands out
-     * from the row. */
-    SDL_Color track = !button->enabled ? theme->bg
+    SDL_Color track = !button->enabled ? theme->faint
                       : button->on     ? theme->accent
                                        : theme->dim;
-    SDL_Color knob = button->enabled ? theme->text : theme->dim;
+    SDL_Color knob = theme->hover;
     SDL_FRect middle = {left + radius, cy - radius, SWITCH_W - 2.0f * radius,
                         SWITCH_H};
 
@@ -159,6 +159,15 @@ void ui_button_draw(SDL_Renderer *renderer, const UiButton *button,
     int label_h = 0;
     int label_x;
 
+    if (button->primary && button->enabled) {
+        fill = theme->accent;
+        label_color = theme->on_accent;
+        if (hovered) { /* a little brighter under the pointer */
+            fill.r = (Uint8)(fill.r + 18);
+            fill.g = (Uint8)(fill.g + 24);
+            fill.b = (Uint8)(fill.b + 40);
+        }
+    }
     SDL_SetRenderDrawColor(renderer, fill.r, fill.g, fill.b, fill.a);
     SDL_RenderFillRect(renderer, &button->rect);
     SDL_SetRenderDrawColor(renderer, theme->border.r, theme->border.g,
@@ -492,9 +501,9 @@ void ui_dial_draw(SDL_Renderer *renderer, const UiDial *dial,
     }
     if (!dial->locked) {
         dial_draw_arrow(renderer, &up, -1.0f,
-                        dial->value < dial->max ? theme->dim : theme->hover);
+                        dial->value < dial->max ? theme->dim : theme->faint);
         dial_draw_arrow(renderer, &down, 1.0f,
-                        dial->value > dial->min ? theme->dim : theme->hover);
+                        dial->value > dial->min ? theme->dim : theme->faint);
     }
 }
 
@@ -505,6 +514,8 @@ static SDL_Rect slider_track_rect(const UiSlider *slider)
 {
     SDL_Rect track = slider->rect;
 
+    track.x += SLIDER_PAD;
+    track.w -= 2 * SLIDER_PAD;
     track.y = slider->rect.y + slider->rect.h - SLIDER_HANDLE_H - 2;
     track.h = SLIDER_TRACK_H;
     return track;
@@ -596,9 +607,16 @@ void ui_slider_draw(SDL_Renderer *renderer, const UiSlider *slider,
     SDL_Rect track = slider_track_rect(slider);
     SDL_Rect handle = slider_handle_rect(slider);
 
+    SDL_SetRenderDrawColor(renderer, theme->widget.r, theme->widget.g,
+                           theme->widget.b, theme->widget.a);
+    SDL_RenderFillRect(renderer, &slider->rect);
+    SDL_SetRenderDrawColor(renderer, theme->border.r, theme->border.g,
+                           theme->border.b, theme->border.a);
+    SDL_RenderDrawRect(renderer, &slider->rect);
+
     /* Label on the left, current value on the right. */
     font_draw(renderer, slider->label, theme->text,
-              slider->rect.x, slider->rect.y);
+              slider->rect.x + SLIDER_PAD, slider->rect.y + 2);
     snprintf(value, sizeof(value), "%.*f", slider->decimals, slider->value);
     for (char *c = value; *c != '\0'; c++) {
         if (*c == '.') {
@@ -611,11 +629,12 @@ void ui_slider_draw(SDL_Renderer *renderer, const UiSlider *slider,
 
         font_measure(value, theme->dim, &value_w, &value_h);
         font_draw(renderer, value, theme->dim,
-                  slider->rect.x + slider->rect.w - value_w, slider->rect.y);
+                  slider->rect.x + slider->rect.w - SLIDER_PAD - value_w,
+                  slider->rect.y + 2);
     }
 
-    SDL_SetRenderDrawColor(renderer, theme->widget.r, theme->widget.g,
-                           theme->widget.b, theme->widget.a);
+    SDL_SetRenderDrawColor(renderer, theme->faint.r, theme->faint.g,
+                           theme->faint.b, theme->faint.a);
     SDL_RenderFillRect(renderer, &track);
 
     /* Filled portion of the track, up to the handle. */

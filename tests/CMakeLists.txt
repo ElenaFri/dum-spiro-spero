@@ -6,6 +6,7 @@
 
 set(DSS_TESTS
     test_spiro
+    test_scene
     test_ui
     test_font
     test_app)

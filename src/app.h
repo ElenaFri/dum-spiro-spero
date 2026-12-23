@@ -9,6 +9,7 @@
 
 #include <SDL2/SDL.h>
 
+#include "scene.h"
 #include "spiro.h"
 #include "ui.h"
 
@@ -45,6 +46,7 @@ typedef struct App {
     UiButton button_stop;
     int wheel_outside;     /* 0: hypotrochoid (inside), 1: epitrochoid. */
     Spiro spiro;
+    Scene scene;           /* Table, paper, ink and pen. */
     Uint32 last_frame_ticks;
 } App;
 
@@ -64,7 +66,8 @@ void app_handle_event(App *app, const SDL_Event *event);
 /* One iteration of the main loop (update + render). */
 void app_frame(void *arg);
 
-/* Releases the application-owned resources (the spirograph curve). */
+/* Releases the application-owned resources (curve and scene); call before
+ * destroying the renderer. */
 void app_dispose(App *app);
 
 /* Full teardown for the executable path: dispose, font, renderer, window,

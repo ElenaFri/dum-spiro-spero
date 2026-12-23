@@ -41,7 +41,7 @@ static int dss_test_result(const char *name)
 
 /* Creates a headless window + software renderer (SDL dummy video driver).
  * Returns 0 on success. */
-static int dss_test_setup(SDL_Window **window, SDL_Renderer **renderer)
+static inline int dss_test_setup(SDL_Window **window, SDL_Renderer **renderer)
 {
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
@@ -64,7 +64,7 @@ static int dss_test_setup(SDL_Window **window, SDL_Renderer **renderer)
     return 0;
 }
 
-static void dss_test_teardown(SDL_Window *window, SDL_Renderer *renderer)
+static inline void dss_test_teardown(SDL_Window *window, SDL_Renderer *renderer)
 {
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

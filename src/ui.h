@@ -12,16 +12,18 @@
 
 /* ---- Theme ------------------------------------------------------------------ */
 
+/* Colours taken from the scene: walnut panel, paper cards, ballpoint ink. */
 typedef struct {
-    SDL_Color bg;     /* Application background. */
-    SDL_Color panel; /* Side panel background. */
-    SDL_Color border;
-    SDL_Color text;
-    SDL_Color dim;    /* Disabled / secondary text. */
-    SDL_Color widget; /* Widget fill. */
-    SDL_Color hover;  /* Widget fill, hovered. */
-    SDL_Color accent; /* Amber accent (matches the favicon). */
-    SDL_Color curve;  /* Curve stroke. */
+    SDL_Color panel;     /* Side panel, slightly see-through. */
+    SDL_Color border;    /* Edges of the panel and cards. */
+    SDL_Color title;     /* Text written directly on the panel. */
+    SDL_Color widget;    /* Card fill. */
+    SDL_Color hover;     /* Card fill, hovered. */
+    SDL_Color text;      /* Text and outlines on cards. */
+    SDL_Color dim;       /* Secondary or disabled. */
+    SDL_Color faint;     /* Barely there: an arrow at its limit. */
+    SDL_Color accent;    /* Ink blue. */
+    SDL_Color on_accent; /* Text on ink blue. */
 } UiTheme;
 
 void ui_theme_default(UiTheme *theme);
@@ -36,6 +38,7 @@ typedef struct {
     int         enabled;
     int         is_switch;
     int         on;     /* Switch position. */
+    int         primary; /* The main action: filled with the accent. */
 } UiButton;
 
 /* Returns 1 when the button is activated (left press inside, enabled). */

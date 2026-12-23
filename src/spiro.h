@@ -64,7 +64,7 @@ void spiro_update(Spiro *spiro, double dt_seconds);
  * *points stays valid until the next call or spiro_shutdown(). */
 size_t spiro_sample(const Spiro *spiro, const curv2d_point_t **points);
 
-/* Draws the traced portion of the curve, fitted into `canvas`. */
-void spiro_draw(const Spiro *spiro, SDL_Renderer *renderer, SDL_Rect canvas);
+/* Radius of a circle, centred on the origin, holding the whole active curve. */
+double spiro_extent(const Spiro *spiro);
 
 #endif /* DSS_SPIRO_H */

@@ -139,6 +139,7 @@ void app_init(App *app, SDL_Window *window, SDL_Renderer *renderer)
     app->button_mode.is_switch = 1;
 
     app->button_draw.label = "Dessiner";
+    app->button_draw.primary = 1;
     app->button_draw.enabled = 1;
 
     app_update_limits(app);
@@ -291,28 +292,25 @@ void app_frame(void *arg)
     canvas.h = h;
     app_layout(app);
 
-    /* Background. */
-    SDL_SetRenderDrawColor(app->renderer, app->theme.bg.r, app->theme.bg.g,
-                           app->theme.bg.b, app->theme.bg.a);
     SDL_RenderClear(app->renderer);
 
-    /* Curve (before the panel, so the panel stays on top). */
-    SDL_SetRenderDrawColor(app->renderer, app->theme.curve.r,
-                           app->theme.curve.g, app->theme.curve.b,
-                           app->theme.curve.a);
-    spiro_draw(&app->spiro, app->renderer, canvas);
+    /* The table runs under the whole window, the sheet beside the panel. */
+    scene_draw(&app->scene, app->renderer, (SDL_Rect){0, 0, w, h}, canvas,
+               &app->spiro);
 
-    /* Left panel. */
+    /* Left panel, slightly see-through, casting a soft shadow to its right. */
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(app->renderer, app->theme.panel.r,
                            app->theme.panel.g, app->theme.panel.b,
                            app->theme.panel.a);
     SDL_RenderFillRect(app->renderer, &panel);
-    SDL_SetRenderDrawColor(app->renderer, app->theme.border.r,
-                           app->theme.border.g, app->theme.border.b,
-                           app->theme.border.a);
-    SDL_RenderDrawLine(app->renderer, PANEL_W, 0, PANEL_W, h);
+    for (int i = 0; i < 8; i++) {
+        SDL_SetRenderDrawColor(app->renderer, 20, 10, 4, (Uint8)(80 - 10 * i));
+        SDL_RenderDrawLine(app->renderer, PANEL_W + i, 0, PANEL_W + i, h);
+    }
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_NONE);
 
-    font_draw(app->renderer, "Spirographe", app->theme.accent, PANEL_PAD,
+    font_draw(app->renderer, "Spirographe", app->theme.title, PANEL_PAD,
               TITLE_Y);
     ui_dial_draw(app->renderer, &app->dial_R, &app->theme);
     ui_dial_draw(app->renderer, &app->dial_r, &app->theme);
@@ -337,6 +335,7 @@ void app_frame(void *arg)
 void app_dispose(App *app)
 {
     spiro_shutdown(&app->spiro);
+    scene_release(&app->scene);
 }
 
 void app_teardown(App *app)
