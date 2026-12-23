@@ -68,6 +68,7 @@ static const FontCacheEntry *cache_get(TTF_Font *font, const char *text,
         return NULL;
     }
 
+    SDL_SetTextureScaleMode(texture, SDL_ScaleModeLinear);
     entry = &g_cache[g_cache_next];
     g_cache_next = (g_cache_next + 1) % FONT_CACHE_CAP;
     if (entry->texture != NULL) {
@@ -185,6 +186,15 @@ void font_measure_large(const char *text, SDL_Color color, int *out_w,
     measure_with(g_font_large, text, color, out_w, out_h);
 }
 
+int font_draw_large_in(SDL_Renderer *renderer, const char *text,
+                       SDL_Color color, const SDL_FRect *dst)
+{
+    const FontCacheEntry *entry = cache_get(g_font_large, text, color);
+
+    return entry != NULL
+               ? SDL_RenderCopyF(renderer, entry->texture, NULL, dst)
+               : -1;
+}
 
 int font_draw_small(SDL_Renderer *renderer, const char *text, SDL_Color color,
                     int x, int y)

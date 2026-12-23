@@ -36,6 +36,10 @@ int font_draw_large(SDL_Renderer *renderer, const char *text, SDL_Color color,
                     int x, int y);
 void font_measure_large(const char *text, SDL_Color color, int *w, int *h);
 
+/* Large font, stretched into `dst`: digits seen at a slant on a cylinder. */
+int font_draw_large_in(SDL_Renderer *renderer, const char *text,
+                       SDL_Color color, const SDL_FRect *dst);
+
 /* Same, with the small font. */
 int font_draw_small(SDL_Renderer *renderer, const char *text, SDL_Color color,
                     int x, int y);

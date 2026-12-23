@@ -6,6 +6,7 @@
 
 #include "test_util.h"
 #include "../src/font.h"
+#include "../src/relief.h"
 #include "../src/ui.h"
 
 static void send_mouse_down(UiSlider *s, int x, int y)
@@ -424,8 +425,47 @@ static void test_draw_paths(void)
         ui_dial_draw(renderer, &d, &theme);
     }
 
+    relief_shutdown();
     font_shutdown();
     dss_test_teardown(window, renderer);
+}
+
+/* Keys and buttons stay down while held, then come back up. */
+static void test_pressed_state(void)
+{
+    UiDial d;
+    UiButton b;
+    SDL_Event e;
+
+    SDL_memset(&d, 0, sizeof(d));
+    d.max = 50;
+    d.value = 30;
+    d.rect = (SDL_Rect){0, 0, 268, 128};
+    send_dial(&d, SDL_MOUSEBUTTONDOWN, ui_dial_up_rect(&d).x + 40, 5);
+    CHECK(d.key == 1 && d.key_held == 1);
+    send_dial(&d, SDL_MOUSEBUTTONUP, 0, 0);
+    CHECK(d.key_held == 0);
+
+    /* Released even if the card got locked meanwhile. */
+    send_dial(&d, SDL_MOUSEBUTTONDOWN, ui_dial_down_rect(&d).x + 40, 120);
+    CHECK(d.key == -1 && d.key_held == 1);
+    d.locked = 1;
+    send_dial(&d, SDL_MOUSEBUTTONUP, 0, 0);
+    CHECK(d.key_held == 0);
+
+    SDL_memset(&b, 0, sizeof(b));
+    b.rect = (SDL_Rect){0, 0, 100, 36};
+    b.enabled = 1;
+    SDL_memset(&e, 0, sizeof(e));
+    e.type = SDL_MOUSEBUTTONDOWN;
+    e.button.button = SDL_BUTTON_LEFT;
+    e.button.x = 50;
+    e.button.y = 18;
+    CHECK(ui_button_event(&b, &e) == 1);
+    CHECK(b.held == 1);
+    e.type = SDL_MOUSEBUTTONUP;
+    CHECK(ui_button_event(&b, &e) == 0);
+    CHECK(b.held == 0);
 }
 
 int main(void)
@@ -437,6 +477,7 @@ int main(void)
     test_dial_mouse_wheel();
     test_gear_pictograms_fit();
     test_button_activation();
+    test_pressed_state();
     test_draw_paths();
     return dss_test_result("test_ui");
 }

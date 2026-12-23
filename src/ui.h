@@ -1,5 +1,6 @@
 /*
- * Dum Spiro Spero — sober UI widgets (buttons, dials, sliders) on SDL2.
+ * Dum Spiro Spero — UI widgets (buttons, dials, sliders) on SDL2, drawn as
+ * small solid objects (see relief.h).
  *
  * Immediate-mode flavour: the application owns the widget structs, lays them
  * out each frame, forwards events to them and draws them. Hover states are
@@ -12,14 +13,17 @@
 
 /* ---- Theme ------------------------------------------------------------------ */
 
-/* Colours taken from the scene: walnut panel, paper cards, ballpoint ink. */
+/* Colours taken from the scene: walnut panel, ivory pieces, ballpoint ink. */
 typedef struct {
     SDL_Color panel;     /* Side panel, slightly see-through. */
-    SDL_Color border;    /* Edges of the panel and cards. */
     SDL_Color title;     /* Text written directly on the panel. */
-    SDL_Color widget;    /* Card fill. */
-    SDL_Color hover;     /* Card fill, hovered. */
-    SDL_Color text;      /* Text and outlines on cards. */
+    SDL_Color widget;    /* Ivory: the face of the pieces. */
+    SDL_Color hover;     /* The same, lighter: hovered, and the keys. */
+    SDL_Color side;      /* Their thickness, and the recesses. */
+    SDL_Color idle;      /* Face of a button that cannot be pushed. */
+    SDL_Color pale;      /* Uncoloured plastic of the pictograms. */
+    SDL_Color knob;      /* Balls of the switch and the slider. */
+    SDL_Color text;      /* Text on the pieces. */
     SDL_Color dim;       /* Secondary or disabled. */
     SDL_Color faint;     /* Barely there: an arrow at its limit. */
     SDL_Color accent;    /* Ink blue. */
@@ -39,6 +43,8 @@ typedef struct {
     int         is_switch;
     int         on;     /* Switch position. */
     int         primary; /* The main action: filled with the accent. */
+    int         held;       /* Internal: the pointer is still down. */
+    Uint32      pressed_at; /* Internal: when it last went down. */
 } UiButton;
 
 /* Returns 1 when the button is activated (left press inside, enabled). */
@@ -49,11 +55,11 @@ void ui_button_draw(SDL_Renderer *renderer, const UiButton *button,
 
 /* ---- Dials ------------------------------------------------------------------ */
 
-/* A card with a pictogram on the left, the label under it, and a large
- * integer on the right: drag it up/down, click it and type (Enter or a click
- * elsewhere validates, Escape cancels), click the arrows, or use the mouse
- * wheel over the card. A caption gives the
- * allowed range and unit; an arrow is faded once its limit is reached.
+/* A card with a pictogram on the left, the label under it, and on the right a
+ * large integer on a drum, between two keys: drag it up/down, click it and type (Enter or a click
+ * elsewhere validates, Escape cancels), click the keys, or use the mouse
+ * wheel over the card. A caption gives the allowed range and unit; a key's
+ * arrow is faded once its limit is reached.
  * Hovering a circle/wheel card makes the wheel of its pictogram roll.
  * A touch never opens the typing field: no keyboard would appear. */
 typedef enum {
@@ -83,6 +89,9 @@ typedef struct {
     int         moved;         /* Internal: held and dragged, not clicked. */
     int         drag_y;        /* Internal: pointer y at drag start. */
     int         drag_value;    /* Internal: value at drag start. */
+    int         key;           /* Internal: step of the last key pushed. */
+    int         key_held;      /* Internal: the pointer is still on it. */
+    Uint32      key_at;        /* Internal: when it went down. */
     int         editing;       /* A value is being typed. */
     char        typed[8];      /* Internal: digits typed so far. */
 } UiDial;

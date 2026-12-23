@@ -9,6 +9,7 @@
 
 #include "app.h"
 #include "font.h"
+#include "relief.h"
 
 #define RING_MIN 20
 #define RING_MAX 200
@@ -223,7 +224,8 @@ void app_layout(App *app, int w, int h)
     app->dial_d.compact = app->dial_R.compact;
 }
 
-/* The translucent panel and its soft shadow on the side facing the drawing. */
+/* The translucent panel: a board with a thick edge and a soft shadow on the
+ * side facing the drawing. */
 static void draw_panel(const App *app)
 {
     SDL_Rect panel = app->panel;
@@ -241,6 +243,21 @@ static void draw_panel(const App *app)
         } else {
             SDL_RenderDrawLine(app->renderer, panel.w + i, 0, panel.w + i,
                                panel.h);
+        }
+    }
+    /* Lit from the top left: the upper edge shines, the right one is dark. */
+    for (int i = 0; i < 5; i++) {
+        if (app->layout == APP_LAYOUT_BOTTOM) {
+            SDL_SetRenderDrawColor(app->renderer, 255, 222, 176,
+                                   (Uint8)(130 - 28 * i));
+            SDL_RenderDrawLine(app->renderer, 0, panel.y + i, panel.w,
+                               panel.y + i);
+        } else {
+            SDL_SetRenderDrawColor(app->renderer, i < 4 ? 20 : 255,
+                                   i < 4 ? 10 : 222, i < 4 ? 4 : 176,
+                                   (Uint8)(i < 4 ? 210 - 40 * i : 70));
+            SDL_RenderDrawLine(app->renderer, panel.w - 1 - i, 0,
+                               panel.w - 1 - i, panel.h);
         }
     }
     SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_NONE);
@@ -361,6 +378,8 @@ void app_frame(void *arg)
                &app->spiro);
     draw_panel(app);
     if (app->layout == APP_LAYOUT_WIDE) {
+        font_draw(app->renderer, "Spirographe", (SDL_Color){18, 9, 3, 255},
+                  PANEL_PAD + 1, TITLE_Y + 2);
         font_draw(app->renderer, "Spirographe", app->theme.title, PANEL_PAD,
                   TITLE_Y);
     }
@@ -388,6 +407,7 @@ void app_dispose(App *app)
 {
     spiro_shutdown(&app->spiro);
     scene_release(&app->scene);
+    relief_shutdown();
 }
 
 void app_teardown(App *app)
