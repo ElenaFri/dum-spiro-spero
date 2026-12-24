@@ -303,6 +303,35 @@ static void test_draw_stop_workflow(void)
     dss_test_teardown(window, renderer);
 }
 
+/* "Dessiner": the hand first fetches the pen, then the line grows. */
+static void test_line_waits_for_the_hand(void)
+{
+    App app;
+    SDL_Window *window = NULL;
+    SDL_Renderer *renderer = NULL;
+    int frames = 0;
+
+    if (dss_test_setup(&window, &renderer) != 0) {
+        dss_test_failures++;
+        return;
+    }
+    CHECK(font_init(renderer) == 0);
+    app_init(&app, window, renderer);
+    app_frame(&app);
+    click(&app, &app.button_draw.rect);
+    while (app.spiro.t <= 0.0 && frames < 100) {
+        app.last_frame_ticks = SDL_GetTicks() - 100; /* a tenth of a second */
+        app_frame(&app);
+        frames++;
+    }
+    CHECK_F(frames >= 10 && frames <= 13, "%d", frames);
+    CHECK(scene_pen_ready(&app.scene));
+
+    app_dispose(&app);
+    font_shutdown();
+    dss_test_teardown(window, renderer);
+}
+
 static void test_quit_paths(void)
 {
     App app;
@@ -742,6 +771,7 @@ int main(void)
     test_layout_fits_every_screen();
     test_touch_on_a_phone();
     test_draw_stop_workflow();
+    test_line_waits_for_the_hand();
     test_wheel_fits_inside_ring();
     test_wheel_inside_outside_modes();
     test_speed_slider_is_live();

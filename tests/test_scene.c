@@ -158,18 +158,23 @@ static void test_wood_paper_and_ink(void)
     /* Halfway: ink and pen, the line still unfinished. */
     CHECK(spiro_start(&spiro) == 0);
     spiro_update(&spiro, spiro.t_end / spiro.speed / 2.0);
+    scene_update(&scene, &spiro, 10.0); /* the hand arrives */
+    CHECK(scene_pen_ready(&scene));
     render(&scene, renderer, &spiro, &on, &off);
     CHECK_F(on > 200, "%d", on);
     find_pen(&scene, renderer, &spiro, &sheet_pixels, &beside);
     CHECK_F(sheet_pixels > 500, "writing: %d", sheet_pixels);
 
     spiro_stop(&spiro); /* paused: the pen stays on the line */
+    scene_update(&scene, &spiro, 10.0);
     find_pen(&scene, renderer, &spiro, &sheet_pixels, &beside);
     CHECK_F(sheet_pixels > 500, "paused: %d", sheet_pixels);
     CHECK(spiro_resume(&spiro) == 1);
 
     /* Complete: more ink, all of it on the sheet. */
     spiro_update(&spiro, 1e6);
+    scene_update(&scene, &spiro, 10.0); /* the pen is put back */
+    CHECK(!scene_pen_ready(&scene));
     render(&scene, renderer, &spiro, &done, &off);
     CHECK_F(done > on, "%d then %d", on, done);
     CHECK_F(off == 0, "%d", off);
@@ -190,9 +195,115 @@ static void test_wood_paper_and_ink(void)
     dss_test_teardown(window, renderer);
 }
 
+/* Draws the table with the hand out of the way and reads it back. */
+static void draw_bare(Scene *scene, SDL_Renderer *renderer,
+                      const Spiro *spiro, Uint32 *into)
+{
+    SDL_Rect canvas = {0, 0, W, H};
+
+    scene_draw(scene, renderer, canvas, canvas, spiro);
+    CHECK(SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888,
+                               into, W * (int)sizeof(Uint32)) == 0);
+}
+
+static int ink_in(const Uint32 *frame)
+{
+    SDL_Rect canvas = {0, 0, W, H};
+    SDL_Rect sheet = scene_paper_rect(canvas, scene_edge_height(canvas));
+    int count = 0;
+
+    for (int y = sheet.y; y < sheet.y + sheet.h; y++) {
+        for (int x = sheet.x; x < sheet.x + sheet.w; x++) {
+            Uint32 p = frame[y * W + x];
+            SDL_Color c = {(Uint8)(p >> 16), (Uint8)(p >> 8), (Uint8)p, 255};
+
+            count += is_ink(c);
+        }
+    }
+    return count;
+}
+
+static int differences(const Uint32 *a, const Uint32 *b)
+{
+    int count = 0;
+
+    for (int i = 0; i < W * H; i++) {
+        count += a[i] != b[i];
+    }
+    return count;
+}
+
+/* The ink is kept from a frame to the next: it must look as if it had all
+ * been laid at once, and leave with its trace. */
+static void test_the_ink_is_kept(void)
+{
+    static Uint32 bit_by_bit[W * H];
+    static Uint32 at_once[W * H];
+    SDL_Window *window = NULL;
+    SDL_Renderer *renderer = NULL;
+    Scene scene;
+    Spiro spiro;
+    int whole;
+
+    if (dss_test_setup(&window, &renderer) != 0) {
+        dss_test_failures++;
+        return;
+    }
+    SDL_memset(&scene, 0, sizeof(scene));
+    spiro_init(&spiro);
+    CHECK(font_init(renderer) == 0);
+
+    for (int i = 0; i < 3; i++) { /* blank paper is laid once */
+        draw_bare(&scene, renderer, &spiro, bit_by_bit);
+    }
+    CHECK_F(scene.sheets == 1, "%u", scene.sheets);
+
+    CHECK(spiro_start(&spiro) == 0);
+    for (int i = 0; i < 60; i++) { /* from less than a step on */
+        spiro_update(&spiro, i == 0 ? 0.001 : 0.13);
+        draw_bare(&scene, renderer, &spiro, bit_by_bit);
+    }
+    CHECK(scene.written != NULL && scene.inked > 100);
+    CHECK_F(scene.sheets == 2, "one trace, one sheet: %u", scene.sheets);
+    whole = ink_in(bit_by_bit);
+    CHECK_F(whole > 500, "%d", whole);
+    scene_forget_ink(&scene); /* as when the renderer loses its textures */
+    draw_bare(&scene, renderer, &spiro, at_once);
+    CHECK_F(differences(bit_by_bit, at_once) < 40, "%d pixels",
+            differences(bit_by_bit, at_once));
+
+    /* A new trace starts on blank paper. Barely begun, nothing of it is
+     * settled yet, and still it shows. */
+    CHECK(spiro_start(&spiro) == 0);
+    spiro.speed = 1.0;
+    spiro_update(&spiro, 0.03);
+    draw_bare(&scene, renderer, &spiro, bit_by_bit);
+    CHECK_F(ink_in(bit_by_bit) > 0 && ink_in(bit_by_bit) < whole / 4, "%d",
+            ink_in(bit_by_bit));
+
+    /* So does one already further on than what the sheet shows. */
+    spiro_update(&spiro, 1e6);
+    draw_bare(&scene, renderer, &spiro, bit_by_bit);
+    spiro.d = 90.0;
+    CHECK(spiro_start(&spiro) == 0);
+    spiro_update(&spiro, 1e6);
+    draw_bare(&scene, renderer, &spiro, bit_by_bit);
+    scene_forget_ink(&scene);
+    draw_bare(&scene, renderer, &spiro, at_once);
+    CHECK_F(differences(bit_by_bit, at_once) < 40, "%d pixels",
+            differences(bit_by_bit, at_once));
+
+    scene_release(&scene);
+    CHECK(scene.written == NULL);
+    spiro_shutdown(&spiro);
+    font_shutdown();
+    dss_test_teardown(window, renderer);
+}
+
 int main(void)
 {
     test_sheet_fits_the_table();
     test_wood_paper_and_ink();
+    test_the_ink_is_kept();
     return dss_test_result("test_scene");
 }

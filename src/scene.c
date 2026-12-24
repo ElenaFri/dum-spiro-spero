@@ -28,8 +28,8 @@
 #define PEN_TIP_Y 20.0f
 #define PEN_LENGTH 646.4f
 #define PEN_ANGLE 180.0    /* tip -> end in the picture; degrees, clockwise */
-#define PEN_WRITE_ANGLE -38.0
 #define PEN_ON_SHEET 0.48f /* length / long side of the sheet, as on A4 */
+#define SHEET_CM 29.7f     /* the long side of an A4 sheet */
 #define PEN_STRIP_MAX 72   /* table kept free right of the sheet for the pen */
 #define PEN_STRIP_MIN 30
 #define PEN_REST_ANGLE -84.0 /* lying almost upright, tip towards the edge */
@@ -88,6 +88,8 @@ void scene_release(Scene *scene)
         SDL_DestroyTexture(scene->pen);
         SDL_DestroyTexture(scene->pen_shadow);
     }
+    hand_release(&scene->hand);
+    scene_forget_ink(scene);
     free(scene->line);
     free(scene->vertices);
     free(scene->indices);
@@ -139,6 +141,7 @@ static int reserve_line(Scene *scene, size_t count)
     if (count <= scene->capacity) {
         return 0;
     }
+    count = SDL_max(count, 2 * scene->capacity); /* it grows every frame */
     line = (SDL_FPoint *)realloc(scene->line, count * sizeof(*line));
     if (line != NULL) {
         scene->line = line;
@@ -172,23 +175,34 @@ static void segment_normal(SDL_FPoint a, SDL_FPoint b, SDL_FPoint *normal)
     }
 }
 
-/* One continuous anti-aliased strip: consecutive segments share their
- * vertices, so only real crossings of the trace darken, like ink. Pressure
- * varies with the trace parameter, so it stays put as the line grows. */
-static void draw_ink(Scene *scene, SDL_Renderer *renderer, size_t count,
-                     double t)
+/* The ink from point `from` to point `to` of the `count` of the trace, moved
+ * by `at`: one continuous anti-aliased strip, consecutive segments sharing
+ * their vertices, so only real crossings of the trace darken, like ink.
+ * Pieces drawn one after the other fit exactly. Pressure varies with the trace
+ * parameter (`step` per point, `t` at the last), so it stays put as the line
+ * grows. */
+static void draw_ink(Scene *scene, SDL_Renderer *renderer, size_t from,
+                     size_t to, size_t count, double step, double t,
+                     SDL_FPoint at)
 {
     const SDL_FPoint *line = scene->line;
     SDL_FPoint before = {0.0f, 1.0f};
     int used = 0;
 
-    for (size_t i = 0; i < count; i++) {
-        float at = (float)(t * (double)i / (double)(count - 1));
-        float half = INK_HALF_W * (0.85f + 0.30f * noise(at * 5.0f, 3.5f));
-        Uint8 alpha = (Uint8)(INK.a - 35.0f * noise(at * 11.0f, 0.5f));
+    if (to <= from) {
+        return;
+    }
+    if (from > 0) {
+        segment_normal(line[from - 1], line[from], &before);
+    }
+    for (size_t i = from; i <= to; i++) {
+        float along = (float)SDL_min((double)i * step, t);
+        float half = INK_HALF_W * (0.85f + 0.30f * noise(along * 5.0f, 3.5f));
+        Uint8 alpha = (Uint8)(INK.a - 35.0f * noise(along * 11.0f, 0.5f));
         SDL_FPoint after = before;
         SDL_FPoint normal;
         float length;
+        size_t first = 4 * (i - from);
 
         if (i + 1 < count) {
             segment_normal(line[i], line[i + 1], &after);
@@ -208,18 +222,18 @@ static void draw_ink(Scene *scene, SDL_Renderer *renderer, size_t count,
             static const float rim[4] = {-1.0f, 0.0f, 0.0f, 1.0f};
             static const float core[4] = {-1.0f, -1.0f, 1.0f, 1.0f};
             float offset = core[side] * half + rim[side] * INK_FEATHER;
-            SDL_Vertex *vertex = &scene->vertices[4 * i + (size_t)side];
+            SDL_Vertex *vertex = &scene->vertices[first + (size_t)side];
 
-            vertex->position.x = line[i].x + normal.x * offset;
-            vertex->position.y = line[i].y + normal.y * offset;
+            vertex->position.x = at.x + line[i].x + normal.x * offset;
+            vertex->position.y = at.y + line[i].y + normal.y * offset;
             vertex->color = INK;
             vertex->color.a = rim[side] == 0.0f ? alpha : 0;
             vertex->tex_coord.x = 0.0f;
             vertex->tex_coord.y = 0.0f;
         }
-        if (i + 1 < count) {
+        if (i < to) {
             for (int band = 0; band < 3; band++) {
-                int a = (int)(4 * i) + band;
+                int a = (int)first + band;
                 const int quad[6] = {a, a + 1, a + 4, a + 1, a + 5, a + 4};
 
                 for (int k = 0; k < 6; k++) {
@@ -228,58 +242,97 @@ static void draw_ink(Scene *scene, SDL_Renderer *renderer, size_t count,
             }
         }
     }
-    SDL_RenderGeometry(renderer, NULL, scene->vertices, (int)(4 * count),
-                       scene->indices, used);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(renderer, NULL, scene->vertices,
+                       (int)(4 * (to - from + 1)), scene->indices, used);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 }
 
-/* ---- Pen -------------------------------------------------------------------- */
+/* ---- Pen and hand ----------------------------------------------------------- */
 
-/* The photographed ballpoint, its ball on `tip` and its end towards `angle`
- * (degrees, clockwise on screen), over its soft shadow. */
+/* The photographed ballpoint, its ball on `tip`, `length` pixels of it seen
+ * towards `angle` (degrees, clockwise); or its soft shadow. */
 static void draw_pen(const Scene *scene, SDL_Renderer *renderer,
-                     SDL_FPoint tip, int long_side, double angle,
-                     SDL_FPoint shadow_shift, double shadow_turn,
-                     Uint8 shadow_alpha)
+                     SDL_Texture *picture, SDL_FPoint tip, float length,
+                     float thickness, double angle)
 {
-    float scale = PEN_ON_SHEET * (float)long_side / PEN_LENGTH;
-    SDL_FPoint pivot = {PEN_TIP_X * scale, PEN_TIP_Y * scale};
+    float along = length / PEN_LENGTH;
+    float across = thickness / PEN_LENGTH;
+    SDL_FPoint pivot = {PEN_TIP_X * along, PEN_TIP_Y * across};
     SDL_FRect dst = {tip.x - pivot.x, tip.y - pivot.y, 0.0f, 0.0f};
-    SDL_FRect shade;
     int w = 0;
     int h = 0;
 
-    if (scene->pen == NULL ||
-        SDL_QueryTexture(scene->pen, NULL, NULL, &w, &h) != 0) {
+    if (scene->pen == NULL || picture == NULL ||
+        SDL_QueryTexture(picture, NULL, NULL, &w, &h) != 0) {
         return;
     }
-    dst.w = (float)w * scale;
-    dst.h = (float)h * scale;
-    if (scene->pen_shadow != NULL) {
-        shade = dst;
-        shade.x += shadow_shift.x;
-        shade.y += shadow_shift.y;
-        SDL_SetTextureAlphaMod(scene->pen_shadow, shadow_alpha);
-        SDL_RenderCopyExF(renderer, scene->pen_shadow, NULL, &shade,
-                          angle - PEN_ANGLE + shadow_turn, &pivot,
-                          SDL_FLIP_NONE);
-    }
-    SDL_RenderCopyExF(renderer, scene->pen, NULL, &dst, angle - PEN_ANGLE,
+    dst.w = (float)w * along;
+    dst.h = (float)h * across;
+    SDL_RenderCopyExF(renderer, picture, NULL, &dst, angle - PEN_ANGLE,
                       &pivot, SDL_FLIP_NONE);
 }
 
-/* Before and after a drawing, the pen lies on the table beside the sheet. */
-static void draw_resting_pen(const Scene *scene, SDL_Renderer *renderer,
-                             SDL_Rect sheet, int strip)
+/* Where the pen lies, on the table beside the sheet. */
+static HandPose resting_pose(SDL_Rect sheet, int strip)
 {
-    int long_side = SDL_max(sheet.w, sheet.h);
     double angle = PEN_REST_ANGLE * 3.14159265358979323846 / 180.0;
-    float half = 0.5f * PEN_ON_SHEET * (float)long_side;
-    SDL_FPoint tip = {
-        (float)(sheet.x + sheet.w + strip / 2) - half * (float)cos(angle),
-        (float)sheet.y + 0.55f * (float)sheet.h - half * (float)sin(angle)};
+    float half = 0.5f * PEN_ON_SHEET * (float)SDL_max(sheet.w, sheet.h);
+    HandPose rest = {
+        {(float)(sheet.x + sheet.w + strip / 2) - half * (float)cos(angle),
+         (float)sheet.y + 0.55f * (float)sheet.h - half * (float)sin(angle)},
+        (float)PEN_REST_ANGLE, 0.0f, 0.0f, 0.0f};
 
-    draw_pen(scene, renderer, tip, long_side, PEN_REST_ANGLE,
-             (SDL_FPoint){3.0f, 4.0f}, 0.0, 150);
+    return rest;
+}
+
+/* The pen and its shadow. Raised, it looks shorter and its end casts further:
+ * the shadow leaves the ball at a slant. */
+static void draw_held_pen(const Scene *scene, SDL_Renderer *renderer,
+                          const HandPose *pen, float length, float cm,
+                          int shadow)
+{
+    float seen = length * hand_pen_foreshortening(pen->raise);
+    float radians = pen->angle * 3.14159265f / 180.0f;
+    /* The end of the pen above the table, and the shadow it casts. */
+    float end_z = (pen->raise * 0.62f * 14.3f + pen->lift * 2.2f) * cm;
+    SDL_FPoint low = mesh_cast(pen->lift * 2.2f * cm);
+    SDL_FPoint high = mesh_cast(end_z);
+    float flat = 1.0f - pen->raise;
+    SDL_FPoint tip = {pen->tip.x + low.x + 3.0f * flat,
+                      pen->tip.y + low.y + 4.0f * flat};
+    float ex = cosf(radians) * seen + high.x - low.x;
+    float ey = sinf(radians) * seen + high.y - low.y;
+
+    if (!shadow) {
+        draw_pen(scene, renderer, scene->pen, pen->tip, seen, length,
+                 (double)pen->angle);
+    } else if (scene->pen_shadow != NULL) {
+        SDL_SetTextureAlphaMod(scene->pen_shadow,
+                               (Uint8)(34.0f + 116.0f * flat));
+        draw_pen(scene, renderer, scene->pen_shadow, tip, hypotf(ex, ey),
+                 length, (double)(atan2f(ey, ex) * 180.0f / 3.14159265f));
+    }
+}
+
+/* Before and after a drawing the pen lies beside the sheet; in between, the
+ * hand brings it to the end of the line and back. */
+static void draw_writer(Scene *scene, SDL_Renderer *renderer, SDL_Rect table,
+                        SDL_Rect sheet, int strip, SDL_FPoint line_end)
+{
+    float long_side = (float)SDL_max(sheet.w, sheet.h);
+    float length = PEN_ON_SHEET * long_side;
+    float cm = long_side / SHEET_CM;
+    HandPose rest = resting_pose(sheet, strip);
+    HandPose hand = hand_pose(&scene->hand, &rest, line_end, sheet, table);
+    HandPose pen = hand_holds_pen(&scene->hand) ? hand : rest;
+
+    hand_shape(&scene->hand, renderer, &hand, &pen, cm, length, table);
+    hand_draw_shadow(&scene->hand, renderer);
+    draw_held_pen(scene, renderer, &pen, length, cm, 1);
+    hand_draw(&scene->hand, renderer);
+    draw_held_pen(scene, renderer, &pen, length, cm, 0);
+    hand_draw_front(&scene->hand, renderer);
 }
 
 /* ---- Scene ------------------------------------------------------------------ */
@@ -345,12 +398,8 @@ static void draw_table(const Scene *scene, SDL_Renderer *renderer,
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 }
 
-static void draw_sheet(const Scene *scene, SDL_Renderer *renderer,
-                       SDL_Rect sheet)
+static void draw_sheet_shadow(SDL_Renderer *renderer, SDL_Rect sheet)
 {
-    int w = 0;
-    int h = 0;
-
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     for (int i = 1; i <= SHADOW_STEPS; i++) { /* offset down and right */
         SDL_Rect shade = {sheet.x - i + 5, sheet.y - i + 7, sheet.w + 2 * i - 2,
@@ -359,6 +408,15 @@ static void draw_sheet(const Scene *scene, SDL_Renderer *renderer,
         fill(renderer, shade, 20, 10, 0, 16);
     }
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+}
+
+/* The sheet of paper itself. */
+static void draw_paper(const Scene *scene, SDL_Renderer *renderer,
+                       SDL_Rect sheet)
+{
+    int w = 0;
+    int h = 0;
+
     if (scene->paper == NULL ||
         SDL_QueryTexture(scene->paper, NULL, NULL, &w, &h) != 0) {
         fill(renderer, sheet, 244, 243, 240, 255);
@@ -375,31 +433,105 @@ static void draw_sheet(const Scene *scene, SDL_Renderer *renderer,
     SDL_RenderCopy(renderer, scene->paper, &src, &sheet);
 }
 
-static void draw_trace(Scene *scene, SDL_Renderer *renderer, SDL_Rect sheet,
-                       const Spiro *spiro)
+/* The trace on a sheet of this size, from its corner. Returns the number of
+ * points. */
+static size_t lay_out_trace(Scene *scene, SDL_Rect sheet, const Spiro *spiro)
 {
     const curv2d_point_t *points = NULL;
-    size_t count = spiro_sample(spiro, &points);
+    size_t count = spiro->has_curve ? spiro_sample(spiro, &points) : 0;
     int short_side = SDL_min(sheet.w, sheet.h);
-    double scale = FIT_MARGIN * 0.5 * (double)short_side / spiro_extent(spiro);
-    double cx = (double)sheet.x + (double)sheet.w / 2.0;
-    double cy = (double)sheet.y + (double)sheet.h / 2.0;
+    double scale;
 
     if (count < 2 || reserve_line(scene, count) != 0) {
-        return;
+        return 0;
     }
+    scale = FIT_MARGIN * 0.5 * (double)short_side / spiro_extent(spiro);
     for (size_t i = 0; i < count; i++) {
-        scene->line[i].x = (float)(cx + points[i].x * scale);
-        scene->line[i].y = (float)(cy - points[i].y * scale);
+        scene->line[i].x = (float)(0.5 * sheet.w + points[i].x * scale);
+        scene->line[i].y = (float)(0.5 * sheet.h - points[i].y * scale);
     }
+    return count;
+}
 
-    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    draw_ink(scene, renderer, count, spiro->t);
-    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
-    if (spiro->t < spiro->t_end) { /* writing, or paused */
-        draw_pen(scene, renderer, scene->line[count - 1],
-                 SDL_max(sheet.w, sheet.h), PEN_WRITE_ANGLE,
-                 (SDL_FPoint){0.0f, 0.0f}, 11.0, 100);
+void scene_forget_ink(Scene *scene)
+{
+    SDL_DestroyTexture(scene->written); /* NULL-safe in SDL */
+    scene->written = NULL;
+}
+
+/* The texture keeping the written sheet, blank paper when it must start over;
+ * NULL if the renderer cannot draw into textures. */
+static SDL_Texture *written_sheet(Scene *scene, SDL_Renderer *renderer,
+                                  SDL_Rect sheet, unsigned trace,
+                                  size_t count)
+{
+    SDL_Rect all = {0, 0, sheet.w, sheet.h};
+    /* Another trace, or less of one than the sheet shows. */
+    int blank = scene->inked_trace != trace ||
+                (scene->inked > 0 && scene->inked >= count);
+
+    if (scene->written == NULL || sheet.w != scene->written_w ||
+        sheet.h != scene->written_h) {
+        scene_forget_ink(scene);
+        scene->written = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
+                                           SDL_TEXTUREACCESS_TARGET, sheet.w,
+                                           sheet.h);
+        if (scene->written == NULL) {
+            return NULL;
+        }
+        SDL_SetTextureBlendMode(scene->written, SDL_BLENDMODE_NONE);
+        scene->written_w = sheet.w;
+        scene->written_h = sheet.h;
+        blank = 1;
+    }
+    if (blank) {
+        if (SDL_SetRenderTarget(renderer, scene->written) != 0) {
+            scene_forget_ink(scene);
+            return NULL;
+        }
+        draw_paper(scene, renderer, all);
+        SDL_SetRenderTarget(renderer, NULL);
+        scene->inked_trace = trace;
+        scene->inked = 0;
+        scene->sheets++;
+    }
+    return scene->written;
+}
+
+/* The sheet and its ink; `end` receives the point the trace has reached. What
+ * is settled of the line is laid once, on the kept sheet; only its last two
+ * segments, which still move, are drawn each frame. */
+static void draw_written_sheet(Scene *scene, SDL_Renderer *renderer,
+                               SDL_Rect sheet, const Spiro *spiro,
+                               SDL_FPoint *end)
+{
+    size_t count = lay_out_trace(scene, sheet, spiro);
+    double step = count > 0 ? spiro_step(spiro) : 0.0;
+    SDL_Texture *written =
+        written_sheet(scene, renderer, sheet, spiro->trace, count);
+    SDL_FPoint corner = {(float)sheet.x, (float)sheet.y};
+    size_t from = 0;
+
+    if (written == NULL) {
+        draw_paper(scene, renderer, sheet);
+    } else {
+        /* The last point follows the pen, and the normal of the one before it
+         * depends on it. */
+        if (count > 3 && count - 3 > scene->inked &&
+            SDL_SetRenderTarget(renderer, written) == 0) {
+            draw_ink(scene, renderer, scene->inked, count - 3, count, step,
+                     spiro->t, (SDL_FPoint){0.0f, 0.0f});
+            SDL_SetRenderTarget(renderer, NULL);
+            scene->inked = count - 3;
+        }
+        SDL_RenderCopy(renderer, written, NULL, &sheet);
+        from = scene->inked;
+    }
+    if (count > 0) {
+        draw_ink(scene, renderer, from, count - 1, count, step, spiro->t,
+                 corner);
+        end->x = corner.x + scene->line[count - 1].x;
+        end->y = corner.y + scene->line[count - 1].y;
     }
 }
 
@@ -417,8 +549,25 @@ static void draw_credit(SDL_Renderer *renderer, SDL_Rect canvas)
         credit = "Stylo : RostroMofi, CC BY-SA 4.0 (retouch\u00e9e)";
         font_measure_small(credit, color, &w, &h);
     }
-    font_draw_small(renderer, credit, color, canvas.x + canvas.w - w - 8,
-                    canvas.y + canvas.h - h - 1);
+    int x = canvas.x + canvas.w - w - 8;
+    int y = canvas.y + canvas.h - h - 1;
+
+    /* A dark edge, for where the arm is behind. */
+    font_draw_small(renderer, credit, (SDL_Color){20, 12, 8, 255}, x + 1,
+                    y + 1);
+    font_draw_small(renderer, credit, color, x, y);
+}
+
+void scene_update(Scene *scene, const Spiro *spiro, double dt_seconds)
+{
+    int incomplete = spiro->has_curve && spiro->t < spiro->t_end;
+
+    hand_update(&scene->hand, incomplete, spiro->t, dt_seconds);
+}
+
+int scene_pen_ready(const Scene *scene)
+{
+    return hand_ready(&scene->hand);
 }
 
 void scene_draw(Scene *scene, SDL_Renderer *renderer, SDL_Rect table,
@@ -436,6 +585,7 @@ void scene_draw(Scene *scene, SDL_Renderer *renderer, SDL_Rect table,
         scene->pen = load(renderer, DSS_ASSET_DIR "/images/pen.png");
         scene->pen_shadow =
             load(renderer, DSS_ASSET_DIR "/images/pen_shadow.png");
+        hand_load(&scene->hand); /* not while a line waits */
         scene->loaded = 1;
     }
     /* Keep clear of the table edge when the canvas reaches it, otherwise
@@ -448,14 +598,12 @@ void scene_draw(Scene *scene, SDL_Renderer *renderer, SDL_Rect table,
     SDL_RenderSetClipRect(renderer, &table);
     draw_table(scene, renderer, table);
     if (canvas.w > 0) { /* room beside the panel */
-        draw_sheet(scene, renderer, sheet);
-        if (spiro->has_curve) {
-            draw_trace(scene, renderer, sheet, spiro);
-        }
-        if (!spiro->has_curve || spiro->t >= spiro->t_end) {
-            draw_resting_pen(scene, renderer, sheet, pen_strip(canvas));
-        }
-        draw_credit(renderer, canvas);
+        SDL_FPoint end = {(float)sheet.x, (float)sheet.y};
+
+        draw_sheet_shadow(renderer, sheet);
+        draw_written_sheet(scene, renderer, sheet, spiro, &end);
+        draw_writer(scene, renderer, table, sheet, pen_strip(canvas), end);
+        draw_credit(renderer, canvas); /* over the arm: it must be read */
     }
     SDL_RenderSetClipRect(renderer, NULL);
 }

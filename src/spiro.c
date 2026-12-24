@@ -64,6 +64,7 @@ void spiro_init(Spiro *spiro)
     spiro->t = 0.0;
     spiro->t_end = 0.0;
     spiro->speed = 3.0; /* rad/s */
+    spiro->trace = 0;
 }
 
 void spiro_shutdown(Spiro *spiro)
@@ -106,6 +107,7 @@ int spiro_start(Spiro *spiro)
         return -1;
     }
     spiro->has_curve = 1;
+    spiro->trace++;
     spiro->active_R = spiro->R;
     spiro->active_r = spiro->r;
     spiro->active_d = spiro->d;
@@ -170,47 +172,57 @@ void spiro_update(Spiro *spiro, double dt_seconds)
     }
 }
 
+double spiro_step(const Spiro *spiro)
+{
+    /* One sample per degree of t, more when the small wheel spins much faster
+     * than that. */
+    double spin = (spiro->active_outer
+                       ? spiro->active_R + spiro->active_r
+                       : fabs(spiro->active_R - spiro->active_r)) /
+                  spiro->active_r;
+
+    return SPIRO_STEP / SDL_max(1.0, ceil(spin / 8.0));
+}
+
 size_t spiro_sample(const Spiro *spiro, const curv2d_point_t **points)
 {
     curv2d_sample_params_t sample;
     curv2d_status_t status;
-    size_t needed = 0;
+    double step;
+    size_t grid;
     size_t count = 0;
-    double spin;
-    double density;
 
     *points = NULL;
     if (!spiro->has_curve) {
         return 0;
     }
-
-    /* BY_COUNT includes both endpoints by contract: the last sample is z(t),
-     * and the starting point again once the trace is complete. One sample per
-     * degree of t, more when the small wheel spins much faster than that. */
-    sample.mode = CURV2D_SAMPLE_BY_COUNT;
-    sample.t_start = 0.0;
-    sample.t_end = spiro->t;
-    sample.step = 0.0;
-    spin = (spiro->active_outer ? spiro->active_R + spiro->active_r
-                                : fabs(spiro->active_R - spiro->active_r)) /
-           spiro->active_r;
-    density = SDL_max(1.0, ceil(spin / 8.0));
-    sample.count = (size_t)(spiro->t * density / SPIRO_STEP) + 2;
-
-    status = curv2d_sample_count(&sample, &needed);
-    if (status != CURV2D_OK || needed == 0) {
-        return 0;
-    }
-
-    sample_buffer_reserve(needed);
-    if (g_sample_buffer.capacity < needed) {
+    step = spiro_step(spiro);
+    grid = (size_t)(spiro->t / step) + 1; /* multiples of the step up to t */
+    sample_buffer_reserve(grid + 1);
+    if (g_sample_buffer.capacity < grid + 1) {
         return 0; /* Allocation failed; skip this frame. */
     }
 
-    status = curv2d_curve_sample(spiro->curve, &sample,
-                                 g_sample_buffer.points, needed, &count);
+    if (grid > 1) {
+        sample.mode = CURV2D_SAMPLE_BY_COUNT; /* both ends included */
+        sample.t_start = 0.0;
+        sample.t_end = (double)(grid - 1) * step;
+        sample.step = 0.0;
+        sample.count = grid;
+        status = curv2d_curve_sample(spiro->curve, &sample,
+                                     g_sample_buffer.points, grid, &count);
+    } else {
+        status = curv2d_curve_evaluate(spiro->curve, 0.0,
+                                       g_sample_buffer.points);
+        count = status == CURV2D_OK ? 1 : 0;
+    }
     if (status != CURV2D_OK && status != CURV2D_ERR_NON_FINITE) {
         return 0;
+    }
+    if (status == CURV2D_OK &&
+        curv2d_curve_evaluate(spiro->curve, spiro->t,
+                              &g_sample_buffer.points[count]) == CURV2D_OK) {
+        count++;
     }
     *points = g_sample_buffer.points;
     return count;

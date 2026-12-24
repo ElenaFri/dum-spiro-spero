@@ -18,6 +18,7 @@ Powered by [libcurv2d](https://github.com/ElenaFri/libcurv2d), its underlying C 
 - The controls are small solid objects lit like the scene: toothed wheels, numbers on a drum, buttons that go down when pushed. They are computed (`src/relief.c`), not pictures, so they stay sharp at every size.
 - Responsive: on a phone the panel turns compact, under the drawing in portrait and on its left in landscape (down to 280 px of height, where the allowed ranges are no longer written). Values are adjusted by touch (tap or drag); typing needs a keyboard.
 - The curve is drawn in blue ballpoint on a sheet of paper lying on a wooden table; before and after a drawing the pen rests beside the sheet (photographs, see `assets/images/CREDITS.md`; the pen is by RostroMofi, CC BY-SA 4.0).
+- A right hand comes to take the pen, draws the line with it, puts it back and leaves; it stays while the drawing is paused. The line starts once the pen has reached the paper. The hand is not a picture: it is a 3D model (see `assets/models/CREDITS.md`, CC0), posed after photographs of a real one, lit like the rest and to scale with the pen and the sheet (`src/hand.c`, `src/mesh.c`). The model is drawn into pictures once, which are then moved and turned: writing costs next to nothing, and only the fingers opening and closing round the pen redraws the hand. Without a GPU (SDL's software renderer), the forearm keeps its angle while writing.
 - Animated drawing with *Dessiner*, *Arrêter* / *Reprendre* and a live speed slider. The speed follows the length of the curve until you set it yourself. Shape settings are locked while the pen is moving.
 
 ## Technology
@@ -93,11 +94,19 @@ python3 -m http.server -d build-wasm 8000
 
 Then open <http://localhost:8000/dum-spiro-spero.html>. The build produces the `.html`, `.js`, `.wasm` and `.data` (font and pictures) files, plus the favicon.
 
+## The hand model
+
+`assets/models/` is committed: building needs nothing more. To change the grip or the skin, edit `tools/make_hand_model.py` and run it again (Python 3 with numpy and Pillow; the sources, about 11 MB, are downloaded once into `build/hand-model/`):
+
+```sh
+python3 tools/make_hand_model.py
+```
+
 ## Tests
 
 The test suite (native only) runs headlessly with SDL's dummy video driver:
 
-- unit tests per module: `test_spiro` (trace, closing period, sampled points), `test_relief` (outlines, lighting, gear teeth), `test_scene` (rendered pixels: wood, paper, ink), `test_ui` (dials, slider, buttons), `test_font` (text cache);
+- unit tests per module: `test_spiro` (trace, closing period, sampled points), `test_relief` (outlines, lighting, gear teeth), `test_mesh` (outlines, light, which surface is in front, shadow, loading the model), `test_hand` (order of the movements, who holds the pen, the hand on screen, what passes over the pen, writing without redrawing the hand), `test_scene` (rendered pixels: wood, paper, ink, the ink kept from a frame to the next), `test_ui` (dials, slider, buttons), `test_font` (text cache);
 - integration tests: `test_app` drives the application with synthetic SDL events (layout, limits, drawing workflow, speed, locking, quit paths);
 - smoke test: the real executable, which exits by itself.
 

@@ -49,6 +49,8 @@ endif()
 add_library(dss_core STATIC
     src/app.c
     src/font.c
+    src/hand.c
+    src/mesh.c
     src/relief.c
     src/scene.c
     src/spiro.c

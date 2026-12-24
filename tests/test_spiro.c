@@ -314,6 +314,33 @@ static void test_extreme_configurations(void)
     spiro_shutdown(&s);
 }
 
+/* What was drawn stays where it was: only new samples are added. */
+static void test_samples_stay_put(void)
+{
+    Spiro s;
+    const curv2d_point_t *points = NULL;
+    curv2d_point_t before[200];
+    size_t count;
+    unsigned trace;
+
+    spiro_init(&s);
+    CHECK(spiro_start(&s) == 0);
+    trace = s.trace;
+    spiro_update(&s, 0.3);
+    count = spiro_sample(&s, &points);
+    CHECK(count > 10 && count < 200);
+    SDL_memcpy(before, points, count * sizeof(*points));
+    spiro_update(&s, 0.21);
+    CHECK(spiro_sample(&s, &points) > count);
+    for (size_t i = 0; i + 1 < count; i++) { /* all but the pen */
+        CHECK(fabs(points[i].x - before[i].x) < 1e-9 &&
+              fabs(points[i].y - before[i].y) < 1e-9);
+    }
+    CHECK(spiro_start(&s) == 0);
+    CHECK(s.trace != trace);
+    spiro_shutdown(&s);
+}
+
 static void test_fast_wheel_is_sampled_densely(void)
 {
     /* R=200, r=5: the wheel turns 39 times faster than t, so one sample per
@@ -346,5 +373,6 @@ int main(void)
     test_closes_exactly_at_period();
     test_drawn_line_ends_where_it_started();
     test_fast_wheel_is_sampled_densely();
+    test_samples_stay_put();
     return dss_test_result("test_spiro");
 }

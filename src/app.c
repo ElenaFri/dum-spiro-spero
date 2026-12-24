@@ -279,6 +279,10 @@ void app_handle_event(App *app, const SDL_Event *event)
     case SDL_QUIT:
         app->running = SDL_FALSE;
         break;
+    case SDL_RENDER_TARGETS_RESET:
+    case SDL_RENDER_DEVICE_RESET:
+        scene_forget_ink(&app->scene);
+        break;
 #ifndef __EMSCRIPTEN__
     /* Native only: in a browser tab there is nothing to quit to, and Escape
      * would just freeze the page. */
@@ -370,7 +374,11 @@ void app_frame(void *arg)
         app->running = SDL_FALSE;
     }
 
-    spiro_update(&app->spiro, dt);
+    /* The line waits for the pen to reach the paper. */
+    scene_update(&app->scene, &app->spiro, dt);
+    if (scene_pen_ready(&app->scene)) {
+        spiro_update(&app->spiro, dt);
+    }
     app_refresh(app); /* The trace may just have completed. */
 
     SDL_RenderClear(app->renderer);

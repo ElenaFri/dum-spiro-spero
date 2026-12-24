@@ -7,6 +7,8 @@
 set(DSS_TESTS
     test_spiro
     test_relief
+    test_mesh
+    test_hand
     test_scene
     test_ui
     test_font
@@ -21,6 +23,10 @@ foreach(test_name IN LISTS DSS_TESTS)
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
         TIMEOUT 30)
 endforeach()
+
+# The mesh tests read the model from the bundled assets.
+target_compile_definitions(test_mesh PRIVATE
+    DSS_ASSET_DIR="${PROJECT_BINARY_DIR}/assets")
 
 # Smoke test: the real executable, headless, exiting by itself.
 add_test(NAME app_smoke_quit COMMAND dum-spiro-spero)

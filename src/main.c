@@ -23,6 +23,7 @@
 #define APP_TITLE "Dum Spiro Spero"
 #define WINDOW_DEFAULT_W 1280
 #define WINDOW_DEFAULT_H 720
+#define FRAME_MS 15 /* at most this often, natively */
 
 int main(int argc, char *argv[])
 {
@@ -70,6 +71,10 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
+#ifndef __EMSCRIPTEN__
+    SDL_RenderSetVSync(app.renderer, 1); /* if the driver can */
+#endif
+
     if (font_init(app.renderer) != 0) {
         SDL_Log("Interface font unavailable; aborting.");
         SDL_DestroyRenderer(app.renderer);
@@ -87,7 +92,15 @@ int main(int argc, char *argv[])
     emscripten_set_main_loop_arg(app_frame, &app, 0, 1);
 #else
     while (app.running) {
+        Uint32 started = SDL_GetTicks();
+        Uint32 spent;
+
         app_frame(&app);
+        /* Without vsync (or with the window hidden), do not spin. */
+        spent = SDL_GetTicks() - started;
+        if (spent < FRAME_MS) {
+            SDL_Delay(FRAME_MS - spent);
+        }
     }
     app_teardown(&app);
 #endif

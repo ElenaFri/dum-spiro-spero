@@ -38,6 +38,7 @@ typedef struct {
     double t;         /* Trace parameter reached so far. */
     double t_end;     /* Target parameter the trace aims for. */
     double speed;     /* Trace speed, in rad/s. */
+    unsigned trace;   /* Counts "Dessiner": tells a trace from the next. */
 } Spiro;
 
 void spiro_init(Spiro *spiro);
@@ -59,10 +60,14 @@ int spiro_resume(Spiro *spiro);
 /* Advances the animation when running. */
 void spiro_update(Spiro *spiro, double dt_seconds);
 
-/* Samples the traced portion of the curve; the last point is exactly the pen
- * position. Returns the number of points (0 if there is nothing to draw).
+/* Samples the traced portion of the curve: points at multiples of
+ * spiro_step(), which therefore stay put as the trace grows, then exactly the
+ * pen position. Returns the number of points (0 if there is nothing to draw).
  * *points stays valid until the next call or spiro_shutdown(). */
 size_t spiro_sample(const Spiro *spiro, const curv2d_point_t **points);
+
+/* The step of the trace parameter between two samples of the active trace. */
+double spiro_step(const Spiro *spiro);
 
 /* Radius of a circle, centred on the origin, holding the whole active curve. */
 double spiro_extent(const Spiro *spiro);
