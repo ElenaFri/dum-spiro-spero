@@ -4,6 +4,8 @@
 
 This is a graphical application for drawing spirograph patterns: a wheel rolls inside or outside a fixed circle while a pen, held in the wheel, traces the curve.
 
+![Spirographe](dum-spiro-spero.png)
+
 Powered by [libcurv2d](https://github.com/ElenaFri/libcurv2d), its underlying C library, it runs natively and in the browser through WebAssembly. The interface is in French.
 
 ## Features
