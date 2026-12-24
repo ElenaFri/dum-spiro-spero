@@ -59,7 +59,7 @@ int scene_pen_ready(const Scene *scene);
 /* Draws the table over `table` and, in its free part `canvas`,
  * the paper and the trace's ink. The hand holds the pen on the line while the
  * trace is incomplete (paused included); otherwise the pen lies beside the
- * sheet. Needs font_init() for the credit. */
+ * sheet. */
 void scene_draw(Scene *scene, SDL_Renderer *renderer, SDL_Rect table,
                 SDL_Rect canvas, const Spiro *spiro);
 

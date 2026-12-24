@@ -22,7 +22,7 @@
 #define ARM_ANGLE 42.0f      /* the forearm on screen, at that pose */
 #define ELBOW 1.7f           /* distance, in long sides of the sheet */
 #define SWAY_MAX 11.0f       /* degrees */
-#define PEN_RADIUS_CM 0.4f
+#define PEN_RADIUS_CM 0.48f    /* of the pen pictured (tools/make_pen.py) */
 #define PEN_RISE 0.626f      /* height per cm along the raised pen */
 #define LIFT_CM 2.2f         /* height of the lifted hand */
 #define SHADOW_STEP 3        /* model pixels per shadow pixel */

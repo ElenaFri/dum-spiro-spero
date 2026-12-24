@@ -7,7 +7,6 @@
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 
-#include "font.h"
 #include "scene.h"
 
 #ifndef DSS_ASSET_DIR
@@ -17,16 +16,16 @@
 #define EDGE_MAX 56        /* table edge and floor, at the bottom */
 #define EDGE_MIN 28
 #define LIP_H 3            /* lit rim of the tabletop */
-#define CREDIT_H 18        /* line kept free for the credit */
 #define SHADOW_STEPS 9     /* softness of the sheet's shadow */
 #define A4_RATIO 1.41421356f
 #define FIT_MARGIN 0.90    /* share of the sheet's short side used */
 
-/* pen.png lies flat with its ball on the right: where the ball is, and the
- * pen's length from it, in pixels. pen_shadow.png has the same geometry. */
-#define PEN_TIP_X 653.1f
-#define PEN_TIP_Y 20.0f
-#define PEN_LENGTH 646.4f
+/* pen.png (made by tools/make_pen.py) lies flat with its ball on the right:
+ * where the ball is, and the pen's length from it, in pixels. pen_shadow.png
+ * has the same geometry. */
+#define PEN_TIP_X 651.0f
+#define PEN_TIP_Y 28.5f
+#define PEN_LENGTH 644.0f
 #define PEN_ANGLE 180.0    /* tip -> end in the picture; degrees, clockwise */
 #define PEN_ON_SHEET 0.48f /* length / long side of the sheet, as on A4 */
 #define SHEET_CM 29.7f     /* the long side of an A4 sheet */
@@ -535,29 +534,6 @@ static void draw_written_sheet(Scene *scene, SDL_Renderer *renderer,
     }
 }
 
-/* Attribution required by the pen picture's licence. */
-static void draw_credit(SDL_Renderer *renderer, SDL_Rect canvas)
-{
-    const char *credit =
-        "Photo du stylo : RostroMofi, CC BY-SA 4.0 (retouch\u00e9e)";
-    SDL_Color color = {150, 130, 112, 255};
-    int w = 0;
-    int h = 0;
-
-    font_measure_small(credit, color, &w, &h);
-    if (w + 8 > canvas.w) { /* beside the panel on a small phone */
-        credit = "Stylo : RostroMofi, CC BY-SA 4.0 (retouch\u00e9e)";
-        font_measure_small(credit, color, &w, &h);
-    }
-    int x = canvas.x + canvas.w - w - 8;
-    int y = canvas.y + canvas.h - h - 1;
-
-    /* A dark edge, for where the arm is behind. */
-    font_draw_small(renderer, credit, (SDL_Color){20, 12, 8, 255}, x + 1,
-                    y + 1);
-    font_draw_small(renderer, credit, color, x, y);
-}
-
 void scene_update(Scene *scene, const Spiro *spiro, double dt_seconds)
 {
     int incomplete = spiro->has_curve && spiro->t < spiro->t_end;
@@ -588,11 +564,11 @@ void scene_draw(Scene *scene, SDL_Renderer *renderer, SDL_Rect table,
         hand_load(&scene->hand); /* not while a line waits */
         scene->loaded = 1;
     }
-    /* Keep clear of the table edge when the canvas reaches it, otherwise
-     * (panel underneath) just of the credit. */
+    /* Keep clear of the table edge when the canvas reaches it (the panel may
+     * be underneath). */
     reserved = canvas.y + canvas.h == table.y + table.h
                    ? scene_edge_height(table)
-                   : CREDIT_H;
+                   : 0;
     sheet = scene_paper_rect(canvas, reserved);
 
     SDL_RenderSetClipRect(renderer, &table);
@@ -603,7 +579,6 @@ void scene_draw(Scene *scene, SDL_Renderer *renderer, SDL_Rect table,
         draw_sheet_shadow(renderer, sheet);
         draw_written_sheet(scene, renderer, sheet, spiro, &end);
         draw_writer(scene, renderer, table, sheet, pen_strip(canvas), end);
-        draw_credit(renderer, canvas); /* over the arm: it must be read */
     }
     SDL_RenderSetClipRect(renderer, NULL);
 }

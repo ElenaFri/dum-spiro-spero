@@ -5,7 +5,6 @@
 #include <stdlib.h>
 
 #include "test_util.h"
-#include "../src/font.h"
 #include "../src/scene.h"
 
 #define W 800
@@ -135,7 +134,6 @@ static void test_wood_paper_and_ink(void)
     }
     SDL_memset(&scene, 0, sizeof(scene));
     spiro_init(&spiro);
-    CHECK(font_init(renderer) == 0);
 
     /* Blank sheet on the table. */
     render(&scene, renderer, &spiro, &on, &off);
@@ -191,7 +189,6 @@ static void test_wood_paper_and_ink(void)
     scene_release(&scene);
     CHECK(scene.wood == NULL);
     spiro_shutdown(&spiro);
-    font_shutdown();
     dss_test_teardown(window, renderer);
 }
 
@@ -251,7 +248,6 @@ static void test_the_ink_is_kept(void)
     }
     SDL_memset(&scene, 0, sizeof(scene));
     spiro_init(&spiro);
-    CHECK(font_init(renderer) == 0);
 
     for (int i = 0; i < 3; i++) { /* blank paper is laid once */
         draw_bare(&scene, renderer, &spiro, bit_by_bit);
@@ -296,7 +292,6 @@ static void test_the_ink_is_kept(void)
     scene_release(&scene);
     CHECK(scene.written == NULL);
     spiro_shutdown(&spiro);
-    font_shutdown();
     dss_test_teardown(window, renderer);
 }
 

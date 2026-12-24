@@ -4,11 +4,6 @@
 |---|---|---|---|---|
 | `wood.jpg` | [Poly Haven, `wood_table`](https://polyhaven.com/a/wood_table) | Poly Haven | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | recompressed |
 | `paper.jpg` | [ambientCG, `Paper001`](https://ambientcg.com/a/Paper001) | ambientCG | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | two copies stacked, cropped to A4 proportions |
-| `pen.png`, `pen_shadow.png` | [Wikimedia Commons, `Boli de Mofi.jpg`](https://commons.wikimedia.org/wiki/File:Boli_de_Mofi.jpg) | RostroMofi | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | pen cut out from the table (cap removed), clear plastic turned translucent, ink tinted blue, tip brightened, sharpened, resized; shadow made from its outline |
+| `pen.png`, `pen_shadow.png` | [Wikimedia Commons, `SH72 soldering iron with pen and ruler for scale.jpg`](https://commons.wikimedia.org/wiki/File:SH72_soldering_iron_with_pen_and_ruler_for_scale.jpg) | Retired electrician | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | by `tools/make_pen.py`: the pen alone, cut out without its cap, clear plastic turned translucent, ink tinted blue, sharpened, resized; shadow made from its outline |
 
-The pen's licence has two conditions:
-
-- **attribution**: the application shows it under the table; keep that line if
-  you keep the picture;
-- **share-alike**: `pen.png` and `pen_shadow.png` are adaptations of the
-  photograph and are themselves under CC BY-SA 4.0.
+All are in the public domain (CC0): the application owes no credit on screen.
