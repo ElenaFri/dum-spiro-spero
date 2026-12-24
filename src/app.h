@@ -79,6 +79,8 @@ typedef struct App {
     Scene scene;           /* Table, paper, ink and pen. */
     Uint32 last_frame_ticks;
     AppLayout layout;      /* Chosen by app_layout() from the window size. */
+    int last_w;            /* Window size the layout was last built for: */
+    int last_h;            /* app_frame() only re-lays-out when it changes. */
     SDL_Rect panel;
     SDL_Rect canvas;       /* The part of the window left to the drawing. */
 } App;

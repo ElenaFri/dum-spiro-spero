@@ -355,9 +355,15 @@ void app_frame(void *arg)
     int w = 0;
     int h = 0;
 
-    /* Before the events, so they meet the widgets where they are drawn. */
+    /* Before the events, so they meet the widgets where they are drawn. The
+     * layout depends only on the window size, so rebuild it only when that
+     * changes (the widgets keep their rects between frames otherwise). */
     SDL_GetRendererOutputSize(app->renderer, &w, &h);
-    app_layout(app, w, h);
+    if (w != app->last_w || h != app->last_h) {
+        app_layout(app, w, h);
+        app->last_w = w;
+        app->last_h = h;
+    }
 
     while (SDL_PollEvent(&event)) {
         app_handle_event(app, &event);
