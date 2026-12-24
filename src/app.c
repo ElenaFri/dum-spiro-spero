@@ -135,6 +135,7 @@ void app_init(App *app, SDL_Window *window, SDL_Renderer *renderer)
     app->dial_d.value = 67;
 
     app->slider_speed.label = "Vitesse";
+    app->slider_speed.unit = "rad/s"; /* angular speed of the trace parameter */
     app->slider_speed.min = 0.5;
     app->slider_speed.max = 30.0;
     app->slider_speed.value = 3.0;

@@ -119,6 +119,7 @@ SDL_Rect ui_dial_down_rect(const UiDial *dial);
 
 typedef struct {
     const char *label;  /* Static string. */
+    const char *unit;   /* Static string, shown after the value; may be NULL. */
     double      min;
     double      max;
     double      value;

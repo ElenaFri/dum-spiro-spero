@@ -784,10 +784,19 @@ void ui_slider_draw(SDL_Renderer *renderer, const UiSlider *slider,
     /* Label on the left, current value on the right. */
     engrave(renderer, font_draw, slider->label, theme->text,
             slider->rect.x + SLIDER_PAD, slider->rect.y + 2);
-    snprintf(value, sizeof(value), "%.*f", slider->decimals, slider->value);
-    for (char *c = value; *c != '\0'; c++) {
-        if (*c == '.') {
-            *c = ','; /* French interface */
+    {
+        int n = snprintf(value, sizeof(value), "%.*f", slider->decimals,
+                         slider->value);
+
+        for (char *c = value; *c != '\0'; c++) {
+            if (*c == '.') {
+                *c = ','; /* French interface */
+            }
+        }
+        /* The unit, so the number means something (e.g. "3,0 rad/s"). */
+        if (slider->unit != NULL && n > 0 && (size_t)n < sizeof(value)) {
+            snprintf(value + n, sizeof(value) - (size_t)n, " %s",
+                     slider->unit);
         }
     }
     font_measure(value, theme->dim, &value_w, &value_h);
