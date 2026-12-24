@@ -27,6 +27,15 @@ typedef struct {
     int         *indices;
     size_t       capacity; /* In trace points. */
 
+    /* Incremental projection of the trace onto the sheet: line[0..laid-1] are
+     * already placed for this trace and sheet (the fixed-grid points keep
+     * their place), so each frame only projects the points revealed since and
+     * the moving pen. */
+    size_t       laid;
+    unsigned     laid_trace;
+    int          laid_w;
+    int          laid_h;
+
     /* The sheet with the ink already laid on it, kept between frames. */
     SDL_Texture *written;
     int          written_w;

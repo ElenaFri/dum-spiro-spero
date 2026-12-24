@@ -32,6 +32,15 @@
 typedef struct {
     curv2d_point_t *points;
     size_t          capacity; /* In points. */
+
+    /* Incremental fixed-grid cache. points[0..cached_grid-1] hold the samples
+     * at parameters i*spiro_step(), which never move while the same trace is
+     * drawn: each frame only extends the grid and re-places the moving pen,
+     * turning the O(n) per frame (O(n^2) over a trace) resampling into O(n). */
+    const curv2d_curve_t *curve; /* Curve the cached grid belongs to. */
+    unsigned        trace;       /* Trace it belongs to. */
+    double          step;        /* Step the grid was built with. */
+    size_t          cached_grid; /* Number of valid cached grid points. */
 } SampleBuffer;
 
 static SampleBuffer g_sample_buffer;
@@ -77,6 +86,10 @@ void spiro_shutdown(Spiro *spiro)
     free(g_sample_buffer.points);
     g_sample_buffer.points = NULL;
     g_sample_buffer.capacity = 0;
+    g_sample_buffer.curve = NULL;
+    g_sample_buffer.trace = 0;
+    g_sample_buffer.step = 0.0;
+    g_sample_buffer.cached_grid = 0;
 }
 
 int spiro_start(Spiro *spiro)
@@ -186,44 +199,55 @@ double spiro_step(const Spiro *spiro)
 
 size_t spiro_sample(const Spiro *spiro, const curv2d_point_t **points)
 {
-    curv2d_sample_params_t sample;
-    curv2d_status_t status;
     double step;
     size_t grid;
-    size_t count = 0;
+    size_t count;
+    int complete = 1;
 
     *points = NULL;
     if (!spiro->has_curve) {
         return 0;
     }
     step = spiro_step(spiro);
-    grid = (size_t)(spiro->t / step) + 1; /* multiples of the step up to t */
-    sample_buffer_reserve(grid + 1);
+    grid = (size_t)(spiro->t / step) + 1; /* points at 0, step, ... up to t */
+    sample_buffer_reserve(grid + 1);      /* the grid, then the pen */
     if (g_sample_buffer.capacity < grid + 1) {
         return 0; /* Allocation failed; skip this frame. */
     }
 
-    if (grid > 1) {
-        sample.mode = CURV2D_SAMPLE_BY_COUNT; /* both ends included */
-        sample.t_start = 0.0;
-        sample.t_end = (double)(grid - 1) * step;
-        sample.step = 0.0;
-        sample.count = grid;
-        status = curv2d_curve_sample(spiro->curve, &sample,
-                                     g_sample_buffer.points, grid, &count);
-    } else {
-        status = curv2d_curve_evaluate(spiro->curve, 0.0,
-                                       g_sample_buffer.points);
-        count = status == CURV2D_OK ? 1 : 0;
+    /* Keep the grid computed on earlier frames while it still belongs to this
+     * trace and step; otherwise rebuild it from the start. (realloc in
+     * sample_buffer_reserve preserves the points already there.) */
+    if (g_sample_buffer.curve != spiro->curve ||
+        g_sample_buffer.trace != spiro->trace ||
+        g_sample_buffer.step != step || g_sample_buffer.cached_grid > grid) {
+        g_sample_buffer.curve = spiro->curve;
+        g_sample_buffer.trace = spiro->trace;
+        g_sample_buffer.step = step;
+        g_sample_buffer.cached_grid = 0;
     }
-    if (status != CURV2D_OK && status != CURV2D_ERR_NON_FINITE) {
-        return 0;
+
+    /* Extend the grid: each point sits at exactly i*step, independent of how
+     * far the trace has grown, so what is already drawn never shifts. */
+    for (size_t i = g_sample_buffer.cached_grid; i < grid; i++) {
+        if (curv2d_curve_evaluate(spiro->curve, (double)i * step,
+                                  &g_sample_buffer.points[i]) != CURV2D_OK) {
+            grid = i; /* keep the finite prefix (not expected for trochoids) */
+            complete = 0;
+            break;
+        }
     }
-    if (status == CURV2D_OK &&
+    g_sample_buffer.cached_grid = grid;
+    count = grid;
+
+    /* Exactly the point the trace has reached, appended after the grid so it
+     * follows t smoothly (only when the whole grid came out finite). */
+    if (complete && count > 0 &&
         curv2d_curve_evaluate(spiro->curve, spiro->t,
                               &g_sample_buffer.points[count]) == CURV2D_OK) {
         count++;
     }
+
     *points = g_sample_buffer.points;
     return count;
 }

@@ -440,15 +440,36 @@ static size_t lay_out_trace(Scene *scene, SDL_Rect sheet, const Spiro *spiro)
     size_t count = spiro->has_curve ? spiro_sample(spiro, &points) : 0;
     int short_side = SDL_min(sheet.w, sheet.h);
     double scale;
+    size_t stable;
 
     if (count < 2 || reserve_line(scene, count) != 0) {
         return 0;
     }
+    /* scale is fixed for a trace (its own frozen extent) and a sheet, so the
+     * placed points stay put between frames. */
     scale = FIT_MARGIN * 0.5 * (double)short_side / spiro_extent(spiro);
-    for (size_t i = 0; i < count; i++) {
+
+    /* Re-place from scratch when the trace or the sheet changed; otherwise
+     * keep the fixed-grid prefix already laid. */
+    if (scene->laid_trace != spiro->trace || scene->laid_w != sheet.w ||
+        scene->laid_h != sheet.h) {
+        scene->laid = 0;
+        scene->laid_trace = spiro->trace;
+        scene->laid_w = sheet.w;
+        scene->laid_h = sheet.h;
+    }
+    stable = count - 1; /* every point but the moving pen is on the fixed grid */
+    if (scene->laid > stable) {
+        scene->laid = 0; /* defensive: the trace somehow shrank */
+    }
+    for (size_t i = scene->laid; i < stable; i++) {
         scene->line[i].x = (float)(0.5 * sheet.w + points[i].x * scale);
         scene->line[i].y = (float)(0.5 * sheet.h - points[i].y * scale);
     }
+    scene->laid = stable;
+    /* The pen moves every frame: place it last, after the settled grid. */
+    scene->line[stable].x = (float)(0.5 * sheet.w + points[stable].x * scale);
+    scene->line[stable].y = (float)(0.5 * sheet.h - points[stable].y * scale);
     return count;
 }
 
