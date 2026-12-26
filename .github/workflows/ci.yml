@@ -152,8 +152,14 @@ jobs:
             dum-spiro-spero/coverage*.html
             dum-spiro-spero/coverage-badge.svg
 
-  pages:
-    name: Deploy to GitHub Pages
+  # The site is assembled and uploaded as the "github-pages" artifact in one
+  # job, then deployed in another. Keeping the deploy separate means a transient
+  # deployment failure can be fixed by re-running just the deploy job, which
+  # uploads nothing: re-running the combined job would upload a SECOND
+  # "github-pages" artifact, and deploy-pages refuses a run that has more than
+  # one (it lists every attempt's artifacts, not only the latest).
+  site:
+    name: Assemble Pages site
     needs: [native, wasm, coverage]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -161,12 +167,6 @@ jobs:
       contents: read
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    concurrency:
-      group: pages
-      cancel-in-progress: true
     steps:
       - name: Download application artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -192,6 +192,22 @@ jobs:
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
           path: site
+
+  pages:
+    name: Deploy to GitHub Pages
+    needs: site
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    steps:
       - name: Deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
         id: deploy
