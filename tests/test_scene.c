@@ -36,11 +36,11 @@ static void find_pen(Scene *scene, SDL_Renderer *renderer, const Spiro *spiro,
     SDL_Texture *pen = scene->pen;
 
     scene->pen = NULL;
-    scene_draw(scene, renderer, canvas, canvas, spiro);
+    scene_draw(scene, renderer, canvas, canvas, spiro, 0);
     CHECK(SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888,
                                without, W * (int)sizeof(Uint32)) == 0);
     scene->pen = pen;
-    scene_draw(scene, renderer, canvas, canvas, spiro);
+    scene_draw(scene, renderer, canvas, canvas, spiro, 0);
     CHECK(SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888,
                                pixels, W * (int)sizeof(Uint32)) == 0);
 
@@ -72,11 +72,11 @@ static void render(Scene *scene, SDL_Renderer *renderer, const Spiro *spiro,
     int was_loaded = scene->loaded;
 
     if (!was_loaded) { /* load the pictures first */
-        scene_draw(scene, renderer, canvas, canvas, spiro);
+        scene_draw(scene, renderer, canvas, canvas, spiro, 0);
         pen = scene->pen;
     }
     scene->pen = NULL;
-    scene_draw(scene, renderer, canvas, canvas, spiro);
+    scene_draw(scene, renderer, canvas, canvas, spiro, 0);
     CHECK(SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888,
                                pixels, W * (int)sizeof(Uint32)) == 0);
     scene->pen = pen;
@@ -181,10 +181,10 @@ static void test_wood_paper_and_ink(void)
             sheet_pixels, beside);
 
     /* A tiny canvas, or none, is harmless. */
-    scene_draw(&scene, renderer, canvas, (SDL_Rect){W, 0, 0, H}, &spiro);
+    scene_draw(&scene, renderer, canvas, (SDL_Rect){W, 0, 0, H}, &spiro, 0);
     scene_draw(&scene, renderer, (SDL_Rect){0, 0, 0, H},
-               (SDL_Rect){0, 0, 0, H}, &spiro);
-    scene_draw(&scene, renderer, canvas, (SDL_Rect){0, 0, 90, 120}, &spiro);
+               (SDL_Rect){0, 0, 0, H}, &spiro, 0);
+    scene_draw(&scene, renderer, canvas, (SDL_Rect){0, 0, 90, 120}, &spiro, 0);
 
     scene_release(&scene);
     CHECK(scene.wood == NULL);
@@ -198,7 +198,7 @@ static void draw_bare(Scene *scene, SDL_Renderer *renderer,
 {
     SDL_Rect canvas = {0, 0, W, H};
 
-    scene_draw(scene, renderer, canvas, canvas, spiro);
+    scene_draw(scene, renderer, canvas, canvas, spiro, 0);
     CHECK(SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888,
                                into, W * (int)sizeof(Uint32)) == 0);
 }

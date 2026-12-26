@@ -64,13 +64,15 @@ static void test_layout_invariants(void)
     app_init(&app, window, renderer);
     app_layout(&app, 800, 600);
 
-    /* Top to bottom: ring, wheel, pen, mode, speed, then the buttons. */
+    /* Top to bottom: ring, wheel, pen, mode, wheels, speed, then the buttons. */
     CHECK(app.dial_R.rect.x == PANEL_PAD);
     CHECK(app.dial_R.rect.w == PANEL_W - 2 * PANEL_PAD);
     CHECK(app.dial_R.rect.y + app.dial_R.rect.h < app.dial_r.rect.y);
     CHECK(app.dial_r.rect.y + app.dial_r.rect.h < app.dial_d.rect.y);
     CHECK(app.dial_d.rect.y + app.dial_d.rect.h < app.button_mode.rect.y);
     CHECK(app.button_mode.rect.y + app.button_mode.rect.h <
+          app.button_wheels.rect.y);
+    CHECK(app.button_wheels.rect.y + app.button_wheels.rect.h <
           app.slider_speed.rect.y);
     CHECK(app.slider_speed.rect.y + app.slider_speed.rect.h <
           app.button_draw.rect.y);
@@ -157,7 +159,7 @@ static void test_layout_fits_every_screen(void)
         int w = screens[i].w;
         int h = screens[i].h;
         SDL_Rect screen = {0, 0, w, h};
-        SDL_Rect widgets[7];
+        SDL_Rect widgets[8];
         SDL_Rect both;
         int wrong = 0;
 
@@ -167,16 +169,20 @@ static void test_layout_fits_every_screen(void)
         widgets[1] = app.dial_r.rect;
         widgets[2] = app.dial_d.rect;
         widgets[3] = app.button_mode.rect;
-        widgets[4] = app.slider_speed.rect;
-        widgets[5] = app.button_draw.rect;
-        widgets[6] = app.button_stop.rect;
-        for (int a = 0; a < 7; a++) {
+        widgets[4] = app.button_wheels.rect;
+        widgets[5] = app.slider_speed.rect;
+        widgets[6] = app.button_draw.rect;
+        widgets[7] = app.button_stop.rect;
+        for (int a = 0; a < 8; a++) {
             SDL_Rect inside;
 
+            if (SDL_RectEmpty(&widgets[a])) {
+                continue; /* the wheels switch is dropped on tight screens */
+            }
             SDL_IntersectRect(&widgets[a], &app.panel, &inside);
             wrong += !SDL_RectEquals(&inside, &widgets[a]); /* in the panel */
             wrong += widgets[a].w < 90 || widgets[a].h < 36; /* big enough */
-            for (int b = a + 1; b < 7; b++) {
+            for (int b = a + 1; b < 8; b++) {
                 wrong += SDL_IntersectRect(&widgets[a], &widgets[b], &both);
             }
         }

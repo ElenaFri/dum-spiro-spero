@@ -21,17 +21,19 @@
 /* Sidebar, top to bottom (also asserted by the tests). */
 #define PANEL_W 300
 #define PANEL_PAD 16
-#define PANEL_GAP 8
+#define PANEL_GAP 4          /* tightened to fit the extra switch row */
 #define TITLE_Y 12
 #define CARD_H 128          /* parameter cards (dials) */
-#define MODE_H 40           /* inside/outside switch */
-#define SPEED_H 48
+#define MODE_H 36           /* inside/outside switch */
+#define WHEELS_H MODE_H     /* show-the-wheels switch */
+#define SPEED_H 44
 #define BUTTON_H 36
 #define RING_Y 40
 #define WHEEL_Y (RING_Y + CARD_H + PANEL_GAP)
 #define PEN_Y (WHEEL_Y + CARD_H + PANEL_GAP)
 #define MODE_Y (PEN_Y + CARD_H + PANEL_GAP)
-#define SPEED_Y (MODE_Y + MODE_H + PANEL_GAP)
+#define WHEELS_Y (MODE_Y + MODE_H + PANEL_GAP)
+#define SPEED_Y (WHEELS_Y + WHEELS_H + PANEL_GAP)
 #define BUTTONS_Y (SPEED_Y + SPEED_H + PANEL_GAP)
 
 /* Compact panel: the three dials side by side, then switch, speed, buttons.
@@ -44,12 +46,14 @@
 #define COMPACT_MODE_H 36
 #define COMPACT_SPEED_H SPEED_H
 #define COMPACT_BUTTON_H 40
-#define COMPACT_H (2 * COMPACT_PAD + COMPACT_CARD_H + COMPACT_MODE_H + \
-                   COMPACT_SPEED_H + COMPACT_BUTTON_H + 3 * COMPACT_GAP)
+#define COMPACT_H (2 * COMPACT_PAD + COMPACT_CARD_H + 2 * COMPACT_MODE_H + \
+                   COMPACT_SPEED_H + COMPACT_BUTTON_H + 4 * COMPACT_GAP)
 #define TIGHT_PAD 4
 #define TIGHT_GAP 4
 #define TIGHT_CARD_H 140
 #define TIGHT_BUTTON_H BUTTON_H
+/* The tightest screens drop the wheels switch (and the range captions): one
+ * switch row, three gaps. */
 #define TIGHT_H (2 * TIGHT_PAD + TIGHT_CARD_H + COMPACT_MODE_H + \
                  COMPACT_SPEED_H + TIGHT_BUTTON_H + 3 * TIGHT_GAP)
 
@@ -70,6 +74,8 @@ typedef struct App {
     UiDial dial_r;         /* Roue. */
     UiDial dial_d;         /* Position du stylo. */
     UiButton button_mode;  /* Switch: roule \u00e0 l'int\u00e9rieur / ext\u00e9rieur. */
+    UiButton button_wheels; /* Switch: show the ring and wheel on the sheet. */
+    int show_wheels;       /* Draw the spirograph mechanism over the trace. */
     UiSlider slider_speed; /* Trace speed, adjustable on the fly. */
     int speed_chosen;      /* The user set the speed: keep it. */
     UiButton button_draw;

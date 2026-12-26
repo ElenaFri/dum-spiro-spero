@@ -43,6 +43,17 @@ typedef struct {
     unsigned     inked_trace; /* Which one it shows... */
     size_t       inked;       /* ...and up to which point. */
     unsigned     sheets;      /* Times it started again from blank paper. */
+
+    /* The spirograph ring never moves or spins, so it is rasterised once into
+     * this texture and only blitted while the wheels are shown. Rebuilt when
+     * its geometry (the fields below, the source of its scale) changes. */
+    SDL_Texture *ring;
+    int          ring_side;   /* The square texture's side, in pixels. */
+    double       ring_R;
+    double       ring_r;
+    double       ring_d;
+    int          ring_outer;
+    int          ring_short;  /* min(sheet.w, sheet.h) the scale came from. */
 } Scene;
 
 void scene_release(Scene *scene);
@@ -68,8 +79,9 @@ int scene_pen_ready(const Scene *scene);
 /* Draws the table over `table` and, in its free part `canvas`,
  * the paper and the trace's ink. The hand holds the pen on the line while the
  * trace is incomplete (paused included); otherwise the pen lies beside the
- * sheet. */
+ * sheet. When `show_wheels` is set, the spirograph mechanism (ring, wheel and
+ * arm) is drawn translucent over the sheet. */
 void scene_draw(Scene *scene, SDL_Renderer *renderer, SDL_Rect table,
-                SDL_Rect canvas, const Spiro *spiro);
+                SDL_Rect canvas, const Spiro *spiro, int show_wheels);
 
 #endif /* DSS_SCENE_H */

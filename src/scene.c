@@ -477,6 +477,8 @@ void scene_forget_ink(Scene *scene)
 {
     SDL_DestroyTexture(scene->written); /* NULL-safe in SDL */
     scene->written = NULL;
+    SDL_DestroyTexture(scene->ring); /* a cached target texture too */
+    scene->ring = NULL;
 }
 
 /* The texture keeping the written sheet, blank paper when it must start over;
@@ -567,8 +569,274 @@ int scene_pen_ready(const Scene *scene)
     return hand_ready(&scene->hand);
 }
 
+/* A circle outline in the current draw colour, as a closed polyline. */
+static void draw_circle(SDL_Renderer *renderer, float cx, float cy,
+                        float radius)
+{
+    enum { WHEEL_MAX_SEG = 160 };
+    SDL_FPoint pts[WHEEL_MAX_SEG + 1];
+    int segs = SDL_clamp((int)(radius * 0.4f), 24, WHEEL_MAX_SEG);
+
+    for (int i = 0; i <= segs; i++) {
+        float a = 6.2831853f * (float)i / (float)segs;
+
+        pts[i].x = cx + radius * cosf(a);
+        pts[i].y = cy + radius * sinf(a);
+    }
+    SDL_RenderDrawLinesF(renderer, pts, segs + 1);
+}
+
+#define WHEEL_TAU 6.283185307179586
+#define WHEEL_SEG_MAX 512
+
+/* Builds a toothed circular outline into pts[] (count returned). The radius
+ * swells into `teeth` teeth half `depth` px tall (negative points them inward),
+ * the gear turned by `phase` radians. With depth 0 it is a plain circle. */
+static int gear_outline(float cx, float cy, float pitch, int teeth, float depth,
+                        double phase, SDL_FPoint *pts)
+{
+    int segs = SDL_clamp(teeth * 4, 64, WHEEL_SEG_MAX - 1);
+
+    for (int i = 0; i <= segs; i++) {
+        double a = WHEEL_TAU * (double)i / (double)segs;
+        double wave = SDL_clamp(2.0 * cos((double)teeth * (a - phase)), -1.0,
+                                1.0);
+        float rr = pitch + 0.5f * depth * (float)wave;
+
+        pts[i].x = cx + rr * cosf((float)a);
+        pts[i].y = cy + rr * sinf((float)a);
+    }
+    return segs + 1;
+}
+
+/* Fills the fan centre->rim, shading from `middle` to `edge` (a plastic dome). */
+static void fill_fan(SDL_Renderer *renderer, float cx, float cy,
+                     const SDL_FPoint *rim, int n, SDL_Color middle,
+                     SDL_Color edge)
+{
+    SDL_Vertex v[1 + WHEEL_SEG_MAX];
+    int idx[3 * WHEEL_SEG_MAX];
+    int ii = 0;
+
+    v[0].position.x = cx;
+    v[0].position.y = cy;
+    v[0].tex_coord.x = 0.0f;
+    v[0].tex_coord.y = 0.0f;
+    v[0].color = middle;
+    for (int i = 0; i < n; i++) {
+        v[1 + i].position = rim[i];
+        v[1 + i].tex_coord.x = 0.0f;
+        v[1 + i].tex_coord.y = 0.0f;
+        v[1 + i].color = edge;
+    }
+    for (int i = 0; i + 1 < n; i++) {
+        idx[ii++] = 0;
+        idx[ii++] = 1 + i;
+        idx[ii++] = 2 + i;
+    }
+    SDL_RenderGeometry(renderer, NULL, v, 1 + n, idx, ii);
+}
+
+/* Fills the band between the inner and outer outlines (n points each). */
+static void fill_strip(SDL_Renderer *renderer, const SDL_FPoint *inner,
+                       const SDL_FPoint *outer, int n, SDL_Color color)
+{
+    SDL_Vertex v[2 * WHEEL_SEG_MAX];
+    int idx[6 * WHEEL_SEG_MAX];
+    int ii = 0;
+
+    for (int i = 0; i < n; i++) {
+        v[2 * i].position = inner[i];
+        v[2 * i].tex_coord.x = 0.0f;
+        v[2 * i].tex_coord.y = 0.0f;
+        v[2 * i].color = color;
+        v[2 * i + 1].position = outer[i];
+        v[2 * i + 1].tex_coord.x = 0.0f;
+        v[2 * i + 1].tex_coord.y = 0.0f;
+        v[2 * i + 1].color = color;
+    }
+    for (int i = 0; i + 1 < n; i++) {
+        int a = 2 * i;
+
+        idx[ii++] = a;     idx[ii++] = a + 1; idx[ii++] = a + 3;
+        idx[ii++] = a;     idx[ii++] = a + 3; idx[ii++] = a + 2;
+    }
+    SDL_RenderGeometry(renderer, NULL, v, 2 * n, idx, ii);
+}
+
+/* Draws the static ring centred at (cx,cy): a toothed band with its toothed
+ * edge stroked on top. The teeth are offset half a pitch (ring_phase), so a
+ * wheel tooth meets a ring gap rather than another tooth. */
+static void stroke_ring(SDL_Renderer *renderer, float cx, float cy, float ringr,
+                        float rim, float tooth, int Rt, int outer,
+                        SDL_Color band, SDL_Color edge)
+{
+    double ring_phase = WHEEL_TAU / (2.0 * (double)Rt);
+    SDL_FPoint inner[WHEEL_SEG_MAX];
+    SDL_FPoint toothed[WHEEL_SEG_MAX];
+    int n;
+
+    if (outer) { /* wheel outside: teeth on the outer edge, body inward */
+        n = gear_outline(cx, cy, ringr, Rt, tooth, ring_phase, toothed);
+        gear_outline(cx, cy, ringr - rim, Rt, 0.0f, 0.0, inner);
+        fill_strip(renderer, inner, toothed, n, band);
+    } else { /* wheel inside: teeth on the inner edge, body outward */
+        n = gear_outline(cx, cy, ringr, Rt, -tooth, ring_phase, toothed);
+        gear_outline(cx, cy, ringr + rim, Rt, 0.0f, 0.0, inner);
+        fill_strip(renderer, toothed, inner, n, band);
+    }
+    SDL_SetRenderDrawColor(renderer, edge.r, edge.g, edge.b, edge.a);
+    SDL_RenderDrawLinesF(renderer, toothed, n);
+}
+
+/* Rasterises the ring, centred, into a fresh square target texture (its side
+ * returned in *side). The ring never spins, so this is done once per geometry
+ * and the texture blitted each frame. NULL if the renderer cannot draw into
+ * textures, so the caller strokes the ring straight instead. The pieces are
+ * drawn with straight (unblended) alpha, then blended in when blitted. */
+static SDL_Texture *build_ring(SDL_Renderer *renderer, float ringr, float rim,
+                               float tooth, int Rt, int outer, SDL_Color band,
+                               SDL_Color edge, int *side)
+{
+    float half = ringr + rim + tooth + 2.0f;
+    int s = (int)ceilf(2.0f * half);
+    float c = 0.5f * (float)s;
+    SDL_Texture *tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
+                                         SDL_TEXTUREACCESS_TARGET, s, s);
+
+    if (tex == NULL) {
+        return NULL;
+    }
+    SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+    if (SDL_SetRenderTarget(renderer, tex) != 0) {
+        SDL_DestroyTexture(tex);
+        return NULL;
+    }
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+    SDL_RenderClear(renderer);
+    stroke_ring(renderer, c, c, ringr, rim, tooth, Rt, outer, band, edge);
+    SDL_SetRenderTarget(renderer, NULL);
+    *side = s;
+    return tex;
+}
+
+/* The spirograph pieces over the trace, at its own scale and centre: the
+ * toothed ring and the solid toothed wheel meshing with it, with the single
+ * hole the pen is drawing through. Clear, colourless plastic, so the drawing
+ * shows straight through. Before a trace exists they preview the current dial
+ * settings (the hole follows them live); once the drawing is finished they are
+ * taken off, like the real pieces. */
+static void draw_wheels(Scene *scene, SDL_Renderer *renderer, SDL_Rect sheet,
+                        const Spiro *spiro)
+{
+    int has = spiro->has_curve;
+    double R = has ? spiro->active_R : spiro->R;
+    double r = has ? spiro->active_r : spiro->r;
+    double d = has ? spiro->active_d : spiro->d;
+    int outer = has ? spiro->active_outer : spiro->outer;
+    double t = has ? spiro->t : 0.0;
+    double extent = outer ? (R + r + d) : (fabs(R - r) + d);
+    int short_side = SDL_min(sheet.w, sheet.h);
+    double base = outer ? (R + r) : (R - r);
+    double k;
+    double scale;
+    double ct = cos(t);
+    double st = sin(t);
+    double ck;
+    double sk;
+    double phase;
+    float cx;
+    float cy;
+    float wx;
+    float wy;
+    float px;
+    float py;
+    float tooth;
+    float ringr;
+    float rim;
+    float wheelr;
+    int n;
+    int Rt;
+    SDL_FPoint wheel_pts[WHEEL_SEG_MAX];
+    /* Colourless clear plastic: only a faint haze and grey edges. */
+    const SDL_Color ring_fill = {228, 228, 228, 50};
+    const SDL_Color ring_edge = {96, 96, 96, 150};
+    const SDL_Color wheel_mid = {240, 240, 240, 28};
+    const SDL_Color wheel_rim = {216, 216, 216, 70};
+    const SDL_Color wheel_edge = {92, 92, 92, 158};
+    const SDL_Color hole_edge = {90, 90, 90, 165};
+
+    /* No wheel yet, or the drawing is finished: show nothing. */
+    if (r <= 0.0 || (has && spiro->t >= spiro->t_end)) {
+        return;
+    }
+    k = base / r;
+    ck = cos(k * t);
+    sk = sin(k * t);
+    /* The wheel's teeth turn with its spin; on screen (y points down) that is
+     * the opposite sense to the parameter. */
+    phase = (outer ? -1.0 : 1.0) * k * t;
+    scale = FIT_MARGIN * 0.5 * (double)short_side / SDL_max(extent, 1e-6);
+    cx = (float)sheet.x + 0.5f * (float)sheet.w;
+    cy = (float)sheet.y + 0.5f * (float)sheet.h;
+    wx = cx + (float)(base * ct * scale); /* wheel centre */
+    wy = cy - (float)(base * st * scale);
+    px = cx + (float)((base * ct + (outer ? -d : d) * ck) * scale); /* pen */
+    py = cy - (float)((base * st - d * sk) * scale);
+    tooth = (float)(1.4 * scale);
+    ringr = (float)(R * scale);
+    rim = SDL_clamp(0.12f * ringr, 8.0f, 42.0f);
+    wheelr = (float)(r * scale);
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+
+    /* The ring is static (it never moves or spins): rasterise it once into a
+     * cached texture, rebuilt only when its geometry changes, and blit that.
+     * Fall back to stroking it straight if the renderer has no target texture. */
+    Rt = (int)lround(R);
+    if (scene->ring == NULL || R != scene->ring_R || r != scene->ring_r ||
+        d != scene->ring_d || outer != scene->ring_outer ||
+        short_side != scene->ring_short) {
+        SDL_DestroyTexture(scene->ring); /* NULL-safe */
+        scene->ring = build_ring(renderer, ringr, rim, tooth, Rt, outer,
+                                 ring_fill, ring_edge, &scene->ring_side);
+        scene->ring_R = R;
+        scene->ring_r = r;
+        scene->ring_d = d;
+        scene->ring_outer = outer;
+        scene->ring_short = short_side;
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    }
+    if (scene->ring != NULL) {
+        float c = 0.5f * (float)scene->ring_side;
+        SDL_Rect dst = {(int)lroundf(cx - c), (int)lroundf(cy - c),
+                        scene->ring_side, scene->ring_side};
+
+        SDL_RenderCopy(renderer, scene->ring, NULL, &dst);
+    } else { /* no target texture: stroke it over the sheet directly */
+        stroke_ring(renderer, cx, cy, ringr, rim, tooth, Rt, outer, ring_fill,
+                    ring_edge);
+    }
+
+    /* The wheel: a solid toothed disc, shaded like a plastic dome. It spins, so
+     * it is drawn fresh each frame. */
+    n = gear_outline(wx, wy, wheelr, (int)lround(r), tooth, phase, wheel_pts);
+    fill_fan(renderer, wx, wy, wheel_pts, n, wheel_mid, wheel_rim);
+    SDL_SetRenderDrawColor(renderer, wheel_edge.r, wheel_edge.g, wheel_edge.b,
+                           wheel_edge.a);
+    SDL_RenderDrawLinesF(renderer, wheel_pts, n);
+
+    /* The one hole in use: where the pen draws through. */
+    SDL_SetRenderDrawColor(renderer, hole_edge.r, hole_edge.g, hole_edge.b,
+                           hole_edge.a);
+    draw_circle(renderer, px, py, SDL_max(3.0f, tooth * 0.9f));
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+}
+
 void scene_draw(Scene *scene, SDL_Renderer *renderer, SDL_Rect table,
-                SDL_Rect canvas, const Spiro *spiro)
+                SDL_Rect canvas, const Spiro *spiro, int show_wheels)
 {
     SDL_Rect sheet;
     int reserved;
@@ -599,6 +867,11 @@ void scene_draw(Scene *scene, SDL_Renderer *renderer, SDL_Rect table,
 
         draw_sheet_shadow(renderer, sheet);
         draw_written_sheet(scene, renderer, sheet, spiro, &end);
+        if (show_wheels) { /* the mechanism, kept on the sheet */
+            SDL_RenderSetClipRect(renderer, &sheet);
+            draw_wheels(scene, renderer, sheet, spiro);
+            SDL_RenderSetClipRect(renderer, &table);
+        }
         draw_writer(scene, renderer, table, sheet, pen_strip(canvas), end);
     }
     SDL_RenderSetClipRect(renderer, NULL);

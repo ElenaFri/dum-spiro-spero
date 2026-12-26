@@ -70,6 +70,10 @@ static void app_refresh(App *app)
                                                 : "Roule \u00e0 l'int\u00e9rieur";
     app->button_mode.on = app->wheel_outside;
 
+    /* Showing the ring and wheel over the sheet: always available. */
+    app->button_wheels.enabled = 1;
+    app->button_wheels.on = app->show_wheels;
+
     /* Arr\u00eater / Reprendre: only active while a trace is incomplete. */
     app->button_stop.enabled = incomplete;
     app->button_stop.label =
@@ -144,6 +148,9 @@ void app_init(App *app, SDL_Window *window, SDL_Renderer *renderer)
 
     app->button_mode.is_switch = 1;
 
+    app->button_wheels.is_switch = 1;
+    app->button_wheels.label = "Afficher les roues";
+
     app->button_draw.label = "Dessiner";
     app->button_draw.primary = 1;
     app->button_draw.enabled = 1;
@@ -166,6 +173,8 @@ static void layout_sidebar(App *app)
     app->dial_r.rect = (SDL_Rect){PANEL_PAD, WHEEL_Y, inner_w, CARD_H};
     app->dial_d.rect = (SDL_Rect){PANEL_PAD, PEN_Y, inner_w, CARD_H};
     app->button_mode.rect = (SDL_Rect){PANEL_PAD, MODE_Y, inner_w, MODE_H};
+    app->button_wheels.rect =
+        (SDL_Rect){PANEL_PAD, WHEELS_Y, inner_w, WHEELS_H};
     app->slider_speed.rect = (SDL_Rect){PANEL_PAD, SPEED_Y, inner_w, SPEED_H};
     app->button_draw.rect = (SDL_Rect){PANEL_PAD, BUTTONS_Y, half, BUTTON_H};
     app->button_stop.rect =
@@ -193,6 +202,12 @@ static void layout_compact(App *app, int x, int y, int width, int tight)
     y += card_h + gap;
     app->button_mode.rect = (SDL_Rect){x, y, inner_w, COMPACT_MODE_H};
     y += COMPACT_MODE_H + gap;
+    if (tight) { /* no room on the tightest screens: drop the wheels switch */
+        app->button_wheels.rect = (SDL_Rect){0, 0, 0, 0};
+    } else {
+        app->button_wheels.rect = (SDL_Rect){x, y, inner_w, COMPACT_MODE_H};
+        y += COMPACT_MODE_H + gap;
+    }
     app->slider_speed.rect = (SDL_Rect){x, y, inner_w, COMPACT_SPEED_H};
     y += COMPACT_SPEED_H + gap;
     app->button_draw.rect = (SDL_Rect){x, y, half, button_h};
@@ -330,6 +345,10 @@ void app_handle_event(App *app, const SDL_Event *event)
         app_update_limits(app);
     }
 
+    if (ui_button_event(&app->button_wheels, event)) {
+        app->show_wheels = !app->show_wheels;
+    }
+
     if (ui_button_event(&app->button_draw, event)) {
         app_start_trace(app);
     }
@@ -392,7 +411,7 @@ void app_frame(void *arg)
 
     /* The table runs under the whole window, the sheet beside the panel. */
     scene_draw(&app->scene, app->renderer, (SDL_Rect){0, 0, w, h}, app->canvas,
-               &app->spiro);
+               &app->spiro, app->show_wheels);
     draw_panel(app);
     if (app->layout == APP_LAYOUT_WIDE) {
         font_draw(app->renderer, "Spirographe", (SDL_Color){18, 9, 3, 255},
@@ -404,6 +423,9 @@ void app_frame(void *arg)
     ui_dial_draw(app->renderer, &app->dial_r, &app->theme);
     ui_dial_draw(app->renderer, &app->dial_d, &app->theme);
     ui_button_draw(app->renderer, &app->button_mode, &app->theme);
+    if (!SDL_RectEmpty(&app->button_wheels.rect)) { /* dropped when too tight */
+        ui_button_draw(app->renderer, &app->button_wheels, &app->theme);
+    }
     ui_slider_draw(app->renderer, &app->slider_speed, &app->theme);
     ui_button_draw(app->renderer, &app->button_draw, &app->theme);
     ui_button_draw(app->renderer, &app->button_stop, &app->theme);
